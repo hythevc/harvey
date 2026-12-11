@@ -217,9 +217,9 @@ def test_every_css_variable_the_dashboard_uses_is_defined():
     """An undefined var() falls back silently, so a warning renders in plain
     body text colour."""
     web = Path(dash.__file__).parent / "web"
-    defined = set(re.findall(r"(--[\w-]+)\s*:", (web / "app.css").read_text()))
+    defined = set(re.findall(r"(--[\w-]+)\s*:", (web / "app.css").read_text(encoding="utf-8")))
     for name in ("app.css", "app.js", "index.html"):
-        used = set(re.findall(r"var\((--[\w-]+)", (web / name).read_text()))
+        used = set(re.findall(r"var\((--[\w-]+)", (web / name).read_text(encoding="utf-8")))
         assert used <= defined, f"{name} uses undefined {sorted(used - defined)}"
 
 
