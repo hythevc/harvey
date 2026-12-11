@@ -24,7 +24,7 @@ def _check_python_version():
 
     have = f"{sys.version_info.major}.{sys.version_info.minor}"
     want = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
-    print(f"\n  Harvey needs Python {want} or newer. This is Python {have}.")
+    print(f"\n  SourceContacts Outbound needs Python {want} or newer. This is Python {have}.")
     print(f"  ({sys.executable})\n")
     print("  On macOS, `python3` is usually the system 3.9, so a venv built")
     print("  with it is 3.9 too. Build the venv from a newer Python instead:\n")
@@ -38,7 +38,7 @@ def _check_python_version():
 def cmd_install(args):
     """Install all dependencies including Playwright browsers."""
     _check_python_version()
-    print("\n  Installing Harvey dependencies...\n")
+    print("\n  Installing SourceContacts Outbound dependencies...\n")
 
     # Install Python packages
     print("  [1/2] Installing Python packages...")
@@ -75,7 +75,7 @@ def cmd_install(args):
         print("  ✓ Playwright browsers installed.\n")
 
     _ensure_importable(args._project_root)
-    print("  Harvey is installed. Run 'harvey setup' next.\n")
+    print("  SourceContacts Outbound is installed. Run 'harvey setup' next.\n")
 
 
 def _ensure_importable(project_root: str):
@@ -190,7 +190,7 @@ def cmd_status(args):
         await state.init_db()
         summary = await state.get_state_summary()
 
-        print("\n  Harvey Pipeline Status")
+        print("\n  SourceContacts Outbound pipeline status")
         print("  " + "=" * 40)
         print(f"  Prospects:            {summary['prospects']}")
         print(f"  Draft campaigns:      {summary['draft_campaigns']}")
@@ -363,7 +363,7 @@ def cmd_export(args):
         print(f"\n  Exported {count} prospect(s) to {args.out}  ({scope})")
         if count == 0 and not args.all:
             print("  Tip: no deliverable emails yet? Add a REOON_API_KEY to .env so")
-            print("  Harvey can verify addresses, or use --all for the raw list.\n")
+            print("  the agent can verify addresses, or use --all for the raw list.\n")
         else:
             print("  The CSV imports directly into Instantly, Smartlead, or any sequencer.\n")
 
@@ -655,13 +655,21 @@ def cmd_sending(args):
     asyncio.run(_run())
 
 
+def cmd_mcp(args):
+    """Run the MCP server over stdio for Claude Code or the Claude desktop app."""
+    from harvey.mcp_server import main
+
+    main()
+
+
 def main():
     from harvey.paths import PROJECT_ROOT
     project_root = str(PROJECT_ROOT)
 
     parser = argparse.ArgumentParser(
         prog="harvey",
-        description="Harvey — Autonomous AI Sales Agent. Always Be Closing.",
+        description="SourceContacts Outbound, an autonomous AI sales agent. "
+                    "'sourcecontacts' is an alias for 'harvey'.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -674,11 +682,11 @@ def main():
     sub.set_defaults(func=cmd_setup)
 
     # harvey run
-    sub = subparsers.add_parser("run", help="Start Harvey's heartbeat loop")
+    sub = subparsers.add_parser("run", help="Start the agent's heartbeat loop")
     sub.set_defaults(func=cmd_run)
 
     # harvey train <url>
-    sub = subparsers.add_parser("train", help="Train Harvey on a website")
+    sub = subparsers.add_parser("train", help="Train the agent on a website")
     sub.add_argument("url", help="Website URL to crawl and learn from")
     sub.add_argument(
         "max_pages",
@@ -776,7 +784,7 @@ def main():
     sub.set_defaults(func=cmd_profile)
 
     sub = subparsers.add_parser(
-        "signals", help="Review/confirm which signals Harvey prospects against")
+        "signals", help="Review/confirm which signals the agent prospects against")
     sub.add_argument("--confirm", metavar="CODES", default="",
                      help="Comma-separated codes to confirm ('all' or 'free' accepted)")
     sub.add_argument("--reject", metavar="CODES", default="",
@@ -793,6 +801,11 @@ def main():
     sub.add_argument("--days", type=int, default=30, help="Breakdown window (default: 30)")
     sub.set_defaults(func=cmd_usage)
 
+    # harvey mcp
+    sub = subparsers.add_parser(
+        "mcp", help="Run the MCP server over stdio (for Claude Code or the Claude desktop app)")
+    sub.set_defaults(func=cmd_mcp)
+
     args = parser.parse_args()
     args._project_root = project_root
 
@@ -800,16 +813,18 @@ def main():
         parser.print_help()
         print("\n  Quick start:")
         print("    harvey install   — Install dependencies")
-        print("    harvey setup     — Configure Harvey (first time)")
-        print("    harvey run       — Start closing deals")
+        print("    harvey setup     — Configure the agent (first time)")
+        print("    harvey run       — Start the agent")
         print("    harvey dashboard — Open the web dashboard")
         print()
         sys.exit(0)
 
+    # `harvey mcp` speaks the protocol on stdout, so anything else goes to stderr.
+    out = sys.stderr if args.command == "mcp" else sys.stdout
     try:
         args.func(args)
     except KeyboardInterrupt:
-        print("\n  Interrupted. Goodbye.")
+        print("\n  Interrupted. Goodbye.", file=out)
         sys.exit(130)
     except Exception as e:
         # ConfigError and friends carry actionable messages — show them
@@ -817,9 +832,9 @@ def main():
         from harvey.config import ConfigError
 
         if isinstance(e, ConfigError):
-            print(f"\n  Configuration problem:\n  {e}\n")
+            print(f"\n  Configuration problem:\n  {e}\n", file=out)
         else:
-            print(f"\n  Error running 'harvey {args.command}': {e}\n")
+            print(f"\n  Error running 'harvey {args.command}': {e}\n", file=out)
         sys.exit(1)
 
 

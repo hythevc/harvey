@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   Harvey — dashboard styles
+   SourceContacts Outbound — dashboard styles
 
    Three rules the whole sheet follows:
 
@@ -15,10 +15,6 @@
    ══════════════════════════════════════════════════════════════ */
 
 @font-face {
-  font-family: 'Newsreader'; font-style: normal; font-weight: 400 500;
-  font-display: swap; src: url('/static/fonts/newsreader.woff2') format('woff2');
-}
-@font-face {
   font-family: 'Geist'; font-style: normal; font-weight: 400 600;
   font-display: swap; src: url('/static/fonts/geist.woff2') format('woff2');
 }
@@ -30,7 +26,6 @@
 /* ── Tokens ──────────────────────────────────────────────────── */
 
 :root {
-  --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
   --sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
@@ -38,19 +33,23 @@
   --r-md: 5px;
   --gut: 28px;
 
-  /* Light — warm paper. Greys are tinted warm; nothing is neutral grey. */
-  --bg:            #FBFAF8;
+  /* Light — the SourceContacts portal palette: neutral greys and a
+     near-black primary. --text-3 is a step darker than the portal's muted
+     text so it keeps 4.5:1 on --panel-raised. */
+  --bg:            #FFFFFF;
   --panel:         #FFFFFF;
-  --panel-raised:  #F5F3EF;
-  --border:        #E8E4DD;
-  --border-strong: #D3CDC3;
-  --rule:          #1E1B17;   /* the heavy rule under a heading */
-  --text:          #1E1B17;
-  --text-2:        #5E584F;
-  --text-3:        #948D82;
-  --ink:           #1E1B17;   /* the one "accent": ink */
-  --ink-contrast:  #FBFAF8;
-  --ink-soft:      #EFEBE3;
+  --panel-raised:  #F5F5F5;
+  --border:        #E5E5E5;
+  --border-strong: #D4D4D4;
+  /* Form-field borders need 3:1 against the page (WCAG 1.4.11). */
+  --input:         #8F8F8F;
+  --rule:          #0A0A0A;   /* the heavy rule under a heading */
+  --text:          #0A0A0A;
+  --text-2:        #525252;
+  --text-3:        #6B6B6B;
+  --ink:           #171717;   /* the one "accent": the near-black primary */
+  --ink-contrast:  #FAFAFA;
+  --ink-soft:      #E5E5E5;
 
   --s-good:   #3D6046;  --s-good-bg:   #EAF0EB;  --s-good-line:   #CFDDD3;
   --s-wait:   #8A6A1F;  --s-wait-bg:   #FAF2DC;  --s-wait-line:   #EADFBE;
@@ -58,33 +57,35 @@
   --s-active: #2C5F7C;  --s-active-bg: #E9F0F5;  --s-active-line: #D0DFE9;
   --s-note:   #5B4A72;  --s-note-bg:   #F1EDF6;  --s-note-line:   #E0D8E9;
 
-  --shadow: 0 8px 24px rgba(30, 27, 23, 0.10);
+  --shadow: 0 8px 24px rgba(10, 10, 10, 0.10);
   color-scheme: light;
 }
 
-/* Dark — warm charcoal. Same design, re-tokenised.
+/* Dark — neutral near-black. Same design, re-tokenised.
    Declared twice on purpose: once for an explicit choice, once for the
    system preference when the user hasn't chosen. A single selector list
    can't do both, because the explicit one must win over the media query. */
 :root[data-theme='dark'] {
-  --bg:            #131210;
-  --panel:         #1A1917;
-  --panel-raised:  #221F1C;
-  --border:        #2B2825;
-  --border-strong: #3D3934;
-  --rule:          #6B655D;
-  --text:          #ECE8E1;
-  --text-2:        #A39C92;
-  --text-3:        #6E6960;
-  --ink:           #ECE8E1;
-  --ink-contrast:  #131210;
-  --ink-soft:      #262320;
+  --bg:            #0A0A0A;
+  --panel:         #171717;
+  --panel-raised:  #262626;
+  --border:        #2E2E2E;
+  --border-strong: #404040;
+  --input:         #737373;
+  --rule:          #737373;
+  --text:          #FAFAFA;
+  --text-2:        #A1A1A1;
+  --text-3:        #949494;
+  --ink:           #E5E5E5;
+  --ink-contrast:  #171717;
+  --ink-soft:      #404040;
 
+  /* Status hues keep 4.5:1 on --panel-raised, where hovered rows put badges. */
   --s-good:   #86AE90;  --s-good-bg:   rgba(134,174,144,0.11);  --s-good-line:   rgba(134,174,144,0.26);
   --s-wait:   #CBAA63;  --s-wait-bg:   rgba(203,170,99,0.11);   --s-wait-line:   rgba(203,170,99,0.26);
-  --s-bad:    #CB8279;  --s-bad-bg:    rgba(203,130,121,0.11);  --s-bad-line:    rgba(203,130,121,0.26);
+  --s-bad:    #D08A81;  --s-bad-bg:    rgba(208,138,129,0.11);  --s-bad-line:    rgba(208,138,129,0.26);
   --s-active: #85A2BD;  --s-active-bg: rgba(133,162,189,0.11);  --s-active-line: rgba(133,162,189,0.26);
-  --s-note:   #A091B3;  --s-note-bg:   rgba(160,145,179,0.11);  --s-note-line:   rgba(160,145,179,0.26);
+  --s-note:   #A698B9;  --s-note-bg:   rgba(166,152,185,0.11);  --s-note-line:   rgba(166,152,185,0.26);
 
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
   color-scheme: dark;
@@ -92,15 +93,15 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg:#131210; --panel:#1A1917; --panel-raised:#221F1C;
-    --border:#2B2825; --border-strong:#3D3934; --rule:#6B655D;
-    --text:#ECE8E1; --text-2:#A39C92; --text-3:#6E6960;
-    --ink:#ECE8E1; --ink-contrast:#131210; --ink-soft:#262320;
+    --bg:#0A0A0A; --panel:#171717; --panel-raised:#262626;
+    --border:#2E2E2E; --border-strong:#404040; --input:#737373; --rule:#737373;
+    --text:#FAFAFA; --text-2:#A1A1A1; --text-3:#949494;
+    --ink:#E5E5E5; --ink-contrast:#171717; --ink-soft:#404040;
     --s-good:#86AE90; --s-good-bg:rgba(134,174,144,0.11); --s-good-line:rgba(134,174,144,0.26);
     --s-wait:#CBAA63; --s-wait-bg:rgba(203,170,99,0.11); --s-wait-line:rgba(203,170,99,0.26);
-    --s-bad:#CB8279; --s-bad-bg:rgba(203,130,121,0.11); --s-bad-line:rgba(203,130,121,0.26);
+    --s-bad:#D08A81; --s-bad-bg:rgba(208,138,129,0.11); --s-bad-line:rgba(208,138,129,0.26);
     --s-active:#85A2BD; --s-active-bg:rgba(133,162,189,0.11); --s-active-line:rgba(133,162,189,0.26);
-    --s-note:#A091B3; --s-note-bg:rgba(160,145,179,0.11); --s-note-line:rgba(160,145,179,0.26);
+    --s-note:#A698B9; --s-note-bg:rgba(166,152,185,0.11); --s-note-line:rgba(166,152,185,0.26);
     --shadow:0 8px 28px rgba(0,0,0,0.55);
     color-scheme: dark;
   }
@@ -133,20 +134,12 @@ header {
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand .mark {
-  width: 24px; height: 24px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--ink); color: var(--ink-contrast);
-  border-radius: var(--r-sm);
-  font-family: var(--serif); font-size: 15px; font-weight: 500; line-height: 1;
-}
 .brand h1 {
-  font-family: var(--serif); font-size: 19px; font-weight: 500;
-  letter-spacing: -0.012em; line-height: 1.1;
+  font-size: 18px; font-weight: 600;
+  letter-spacing: -0.015em; line-height: 1.1;
 }
 .brand .tagline {
-  font-family: var(--serif); font-style: italic; font-size: 11.5px;
-  color: var(--text-3); line-height: 1.2; margin-top: 1px;
+  font-size: 11.5px; color: var(--text-3); line-height: 1.2; margin-top: 1px;
 }
 .header-controls { display: flex; align-items: center; gap: 8px; }
 .harvey-status {
@@ -201,8 +194,8 @@ main { padding: 30px var(--gut) 88px; max-width: 1400px; margin: 0 auto; }
 
 .section-head { margin-bottom: 24px; }
 .section-head h2 {
-  font-family: var(--serif); font-size: 31px; font-weight: 400;
-  letter-spacing: -0.018em; line-height: 1.12;
+  font-size: 28px; font-weight: 600;
+  letter-spacing: -0.025em; line-height: 1.15;
 }
 .section-head p {
   font-size: 13.5px; color: var(--text-2); margin-top: 6px;
@@ -376,7 +369,7 @@ td a:hover { text-decoration: underline; }
 
 .sig-group { margin-bottom: 26px; }
 .sig-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 12px; }
-.sig-group-head h3 { font-family: var(--serif); font-size: 20px; font-weight: 400; letter-spacing: -0.014em; }
+.sig-group-head h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
 .sig-group-head p { font-size: 13px; color: var(--text-2); margin-top: 4px; max-width: 62ch; text-wrap: pretty; }
 
 .sig-row { display: flex; gap: 20px; align-items: flex-start; padding: 15px 20px; border-bottom: 1px solid var(--border); }
@@ -423,7 +416,7 @@ td a:hover { text-decoration: underline; }
 
 .desk-pane { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); padding: 28px 32px; }
 .desk-pane .to-line { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
-.desk-pane .subject { font-family: var(--serif); font-size: 25px; font-weight: 400; letter-spacing: -0.018em; margin: 12px 0 16px; line-height: 1.2; }
+.desk-pane .subject { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 12px 0 16px; line-height: 1.25; }
 .desk-pane .body {
   font-size: 14.5px; line-height: 1.75; white-space: pre-wrap; max-width: 64ch;
   padding: 18px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
@@ -467,10 +460,10 @@ td a:hover { text-decoration: underline; }
 .form-input {
   width: 100%; padding: 8px 11px; font-family: var(--sans); font-size: 13px;
   background: var(--bg); color: var(--text);
-  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  border: 1px solid var(--input); border-radius: var(--r-sm);
   transition: border-color .15s;
 }
-.form-input:focus { outline: none; border-color: var(--text-3); }
+.form-input:focus { outline: none; border-color: var(--text); }
 .form-input::placeholder { color: var(--text-3); }
 .form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .form-row .form-group { flex: 1; min-width: 130px; }
@@ -539,7 +532,7 @@ details[open] summary::before { content: '– '; }
 /* ── Help & misc ─────────────────────────────────────────────── */
 
 .help-section { margin-bottom: 26px; }
-.help-section h2 { font-family: var(--serif); font-size: 21px; font-weight: 400; letter-spacing: -0.014em; margin-bottom: 9px; }
+.help-section h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; margin-bottom: 9px; }
 .help-section p { font-size: 13.5px; color: var(--text-2); line-height: 1.7; margin-bottom: 9px; max-width: 70ch; }
 .help-section code { font-family: var(--mono); font-size: 12px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 2px; padding: 1px 5px; }
 .help-section pre { background: var(--panel-raised); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 13px 15px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
@@ -561,7 +554,7 @@ details[open] summary::before { content: '– '; }
 
 .empty { text-align: center; padding: 46px 24px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
 .empty .glyph { font-size: 20px; color: var(--text-3); margin-bottom: 12px; }
-.empty .title { font-family: var(--serif); font-size: 19px; font-weight: 400; margin-bottom: 6px; }
+.empty .title { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
 .empty .copy { font-size: 13px; color: var(--text-3); line-height: 1.65; max-width: 46ch; margin: 0 auto; text-wrap: pretty; }
 .empty .copy b { color: var(--text-2); font-weight: 500; }
 
@@ -572,12 +565,12 @@ details[open] summary::before { content: '– '; }
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .toast.success { background: var(--ink); color: var(--ink-contrast); }
-.toast.error { background: var(--s-bad); color: #fff; }
+.toast.error { background: var(--s-bad); color: var(--ink-contrast); }
 
 @media (max-width: 700px) {
   :root { --gut: 18px; }
   .brand .tagline { display: none; }
-  .section-head h2 { font-size: 26px; }
+  .section-head h2 { font-size: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

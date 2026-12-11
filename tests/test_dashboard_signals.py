@@ -5,10 +5,12 @@ is collected until a human confirms, and a confirmed set becomes a cohort
 query rather than a static list.
 """
 
+import re
 import tempfile
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 import harvey.dashboard as dash
@@ -185,7 +187,40 @@ def test_today_stats_are_present_even_on_an_empty_install(client):
         assert key in stats
 
 
+REAL_SENDER = {"name": "Alex Smith", "email": "alex@send.sourcecontacts.co.uk",
+               "role": "Founder"}
+
+
+@pytest.mark.parametrize("sender, done", [
+    (REAL_SENDER, True),
+    ({**REAL_SENDER, "name": "Your Name"}, False),
+    ({**REAL_SENDER, "email": "you@your-sending-domain.example"}, False),
+    ({**REAL_SENDER, "email": "alex@example.com"}, False),
+    ({**REAL_SENDER, "email": ""}, False),
+    ({**REAL_SENDER, "role": "Your role at SourceContacts"}, False),
+])
+def test_placeholder_sender_keeps_the_config_check_open(client, monkeypatch, tmp_path, sender, done):
+    config = tmp_path / "harvey.yaml"
+    config.write_text(yaml.safe_dump({
+        "persona": {**sender, "company": "SourceContacts"},
+        "product": {"name": "SourceContacts packs"},
+    }))
+    monkeypatch.setattr(dash, "_resolve_config_file", lambda: config)
+    checks = client.get("/api/setup-status").json()["checks"]
+    assert next(c for c in checks if c["id"] == "config")["done"] is done
+
+
 # ── Static assets ──
+
+
+def test_every_css_variable_the_dashboard_uses_is_defined():
+    """An undefined var() falls back silently, so a warning renders in plain
+    body text colour."""
+    web = Path(dash.__file__).parent / "web"
+    defined = set(re.findall(r"(--[\w-]+)\s*:", (web / "app.css").read_text(encoding="utf-8")))
+    for name in ("app.css", "app.js", "index.html"):
+        used = set(re.findall(r"var\((--[\w-]+)", (web / name).read_text(encoding="utf-8")))
+        assert used <= defined, f"{name} uses undefined {sorted(used - defined)}"
 
 
 def test_dashboard_serves_its_files(client):
