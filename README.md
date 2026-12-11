@@ -1,16 +1,18 @@
-# Harvey
+# SourceContacts Outbound
 
-**An autonomous sales agent that runs on your Claude Code or Codex subscription.**
+**The outbound sales agent that sells SourceContacts packs. It runs on your Claude Code or Codex subscription.**
 
-Harvey finds businesses worth selling to, learns something specific about each one, writes cold email that references it, sends it, reads the replies, and works the conversation toward a meeting. It runs on your machine, in a loop, on its own.
+Based on [Harvey](https://github.com/ethanplusai/harvey) (MIT) by Ethan Rogers. The Python package, the `harvey` command, `harvey.yaml`, the `HARVEY_*` variables and `data/harvey.db` keep their upstream names so upstream changes merge cleanly. `sourcecontacts` is an alias for the `harvey` command.
 
-The unusual part: **there is no model API bill.** Harvey uses your Claude Pro or Max subscription through Claude Code, or your ChatGPT subscription through Codex. Model calls use the plan you already pay for, without an API key or per-token API billing. Claude is the default; [Codex is an opt-in provider on macOS and Linux](#using-a-chatgpt-plan-instead-codex).
+The agent finds businesses worth selling to, learns something specific about each one, writes cold email that references it, sends it once you approve it, reads the replies, and works the conversation toward a reply or a call. It runs on your machine, in a loop, on its own. This fork is configured to sell SourceContacts; see [SourceContacts setup](#sourcecontacts-setup).
+
+The unusual part: **there is no model API bill.** The agent uses your Claude Pro or Max subscription through Claude Code, or your ChatGPT subscription through Codex. Model calls use the plan you already pay for, without an API key or per-token API billing. Claude is the default; [Codex is an opt-in provider on macOS and Linux](#using-a-chatgpt-plan-instead-codex).
 
 ```
 $ harvey run
 
 ============================================================
-Harvey is online. Always Be Closing.
+SourceContacts Outbound agent is online.
 ============================================================
 Checking pipeline state...
 Decision: prospect (only 3 new prospects; pipeline needs leads)
@@ -25,16 +27,19 @@ Cycle complete. Sleeping for 15 minutes.
 
 And the dashboard it keeps, at `localhost:5555` — confirming a signal, building a
 cohort out of the confirmed ones, pricing a discovery run before it spends
-anything, and approving mail one message at a time:
+anything, and approving mail one message at a time. The recording shows the
+upstream Harvey styling; this fork uses the SourceContacts palette and wordmark
+on the same layout:
 
-![Harvey's dashboard: the Today queue, confirming a signal, the cohort builder counting matches live, a costed discovery estimate, and the outbox decisions desk — in light and dark](docs/dashboard.gif)
+![The dashboard in the upstream Harvey styling: the Today queue, confirming a signal, the cohort builder counting matches live, a costed discovery estimate, and the outbox decisions desk — in light and dark](docs/dashboard.gif)
 
 ---
 
 ## Table of contents
 
+- [SourceContacts setup](#sourcecontacts-setup)
 - [Why the subscription thing matters](#why-the-subscription-thing-matters)
-- [What Harvey actually does](#what-harvey-actually-does)
+- [What the agent actually does](#what-the-agent-actually-does)
 - [Quick start](#quick-start)
 - [You confirm what it looks for](#you-confirm-what-it-looks-for)
 - [The prospecting pipeline](#the-prospecting-pipeline)
@@ -42,6 +47,7 @@ anything, and approving mail one message at a time:
 - [The sub-agents](#the-sub-agents)
 - [Nothing sends without you](#nothing-sends-without-you)
 - [The dashboard](#the-dashboard)
+- [MCP server](#mcp-server)
 - [How the data is stored](#how-the-data-is-stored)
 - [Configuration](#configuration)
 - [Using a ChatGPT plan instead (Codex)](#using-a-chatgpt-plan-instead-codex)
@@ -53,13 +59,48 @@ anything, and approving mail one message at a time:
 
 ---
 
+## SourceContacts setup
+
+This fork sells SourceContacts: researched packs of named buyer contacts (name,
+title, LinkedIn URL, on-domain work email with its status, and the source of each
+contact, checked by a person) for teams without a GTM engineer, and white-label
+packs of the same contacts for outbound and GTM agencies to resell. SourceContacts
+does not sell raw contact lists or consumer data, and does not supply lists for
+bulk unsolicited email.
+
+- **`harvey.yaml`** holds the SourceContacts product, offer and ICP: UK and EU B2B
+  teams of 5–100 people without a GTM engineer, and outbound/GTM agencies. The goal is a reply or
+  a 15-minute call, and the agent asks the prospect what time suits them. Prices are
+  quoted per order, so no price appears in the config, the skills or the outreach.
+- **`skills/product_knowledge.md`** and **`skills/competitive_intel.md`** hold what
+  the agent knows about SourceContacts. This fork tracks them in git. Don't run
+  `harvey train` for SourceContacts: it can overwrite both files and writes a
+  `harvey.local.yaml` that wins over `harvey.yaml`.
+- **The sender identity is a placeholder.** `persona.name` is `Your Name`,
+  `persona.role` is `Your role at SourceContacts` and `persona.email` is
+  `you@your-sending-domain.example`. Fill in a real person and a mailbox on a
+  dedicated sending domain, by hand or with `harvey setup`, which keeps the
+  product, offer, ICP and limits in `harvey.yaml` and asks only for the sender.
+  Until then `harvey run` opens the setup wizard instead of starting, and the
+  dashboard's setup checklist shows the configuration as incomplete. To keep
+  the sender out of git, copy `harvey.yaml` to `harvey.local.yaml` and fill it in
+  there (that file then replaces `harvey.yaml` completely).
+- **Sending stays conservative:** every email waits for approval
+  (`require_approval: true`), at most 20 a day, sending pauses above a 3% bounce
+  rate, quiet hours are 19:00–08:00 London time, and LinkedIn automation is off.
+
+**The agent runs from the United Kingdom, so UK GDPR and PECR apply to its B2B
+outreach. Counsel signs off before any live sending.**
+
+---
+
 ## Why the subscription thing matters
 
 Every other autonomous sales agent bills you per token. That is the whole reason they cost what they cost: an agent that thinks in a loop, all day, is an agent that burns API credits in a loop, all day. Vendors solve this by thinking less — shorter prompts, cheaper models, fewer passes.
 
-Harvey uses the subscription-backed CLI for the provider you choose: `claude` for Claude Code, or an isolated `codex app-server` for Codex. Both return text with model tools disabled. Harvey handles the prospecting and mail operations itself.
+The agent uses the subscription-backed CLI for the provider you choose: `claude` for Claude Code, or an isolated `codex app-server` for Codex. Both return text with model tools disabled. The agent handles the prospecting and mail operations itself.
 
-Your selected subscription covers model calls, subject to its usage limits. That lets Harvey use its skills library for personalization and reply handling without a separate model API bill.
+Your selected subscription covers model calls, subject to its usage limits. That lets the agent use its skills library for personalization and reply handling without a separate model API bill.
 
 **What this costs you:**
 
@@ -71,17 +112,17 @@ Your selected subscription covers model calls, subject to its usage limits. That
 | Writing and sending | your subscription + a mailbox (~$7/mo Google Workspace) |
 | Prospecting tools | **none.** No Apollo, no ZoomInfo, no Clearbit, no Clay. |
 
-For comparison, the tools Harvey replaces start at $250–500/month — and they are weakest precisely where Harvey is strongest: small local businesses with 5–50 people, where single-provider contact coverage caps out around 30% and micro-businesses are frequently absent entirely.
+For comparison, the tools the agent replaces start at $250–500/month — and they are weakest precisely where the agent is strongest: small local businesses with 5–50 people, where single-provider contact coverage caps out around 30% and micro-businesses are frequently absent entirely.
 
-**Harvey also budgets itself.** It reads the active provider's subscription quota and throttles to leave headroom for your own Claude or Codex work. Set `max_daily_claude_percent: 80` for either provider—the setting's name predates Codex support. If quota cannot be read, Harvey reports it as unavailable and falls back to its daily call budget.
+**The agent also budgets itself.** It reads the active provider's subscription quota and throttles to leave headroom for your own Claude or Codex work. Set `max_daily_claude_percent: 80` for either provider—the setting's name predates Codex support. If quota cannot be read, the agent reports it as unavailable and falls back to its daily call budget.
 
-Harvey runs locally with your own login. Check the terms and usage limits of the provider you choose.
+The agent runs locally with your own login. Check the terms and usage limits of the provider you choose.
 
 ---
 
-## What Harvey actually does
+## What the agent actually does
 
-Harvey runs a heartbeat: wake up, check the budget, decide what most needs doing, do it, log it, sleep. Every 15 minutes by default.
+The agent runs a heartbeat: wake up, check the budget, decide what most needs doing, do it, log it, sleep. Every 15 minutes by default.
 
 ```
                  ┌──────────────────────────────────────┐
@@ -111,26 +152,27 @@ Profiling and outbox draining ride along on **every** cycle regardless, because 
 
 ### Easiest: let Claude set it up
 
+From your checkout of this repository:
+
 ```bash
-git clone https://github.com/ethanplusai/harvey.git
-cd harvey
 claude
 ```
 
-Then say: **"set up Harvey for me"**. The repo ships a `CLAUDE.md` that turns Claude Code into the setup wizard — it checks what state you're in, installs what's missing, asks what it needs, and trains Harvey on your product.
+Then say: **"set up the agent for me"**. The repo ships a `CLAUDE.md` that turns Claude Code into the setup wizard — it checks what state you're in, installs what's missing, and asks what it needs, starting with the sender identity.
 
 ### Or do it yourself
 
 ```bash
 # 1. Install — note python3.13, not python3. On macOS bare `python3` is the
-#    system 3.9, and a venv built from it can't run Harvey.
+#    system 3.9, and a venv built from it can't run the agent.
 python3.13 -m venv .venv && source .venv/bin/activate && pip install -e .
 
 # 2. Configure — every variable is documented inline with where to get it
 cp .env.example .env && $EDITOR .env
 
-# 3. Learn your product from your website
-harvey train https://your-company.com
+# 3. Fill in the sender identity (persona) in harvey.yaml. The product is
+#    already set up for SourceContacts; see "SourceContacts setup" above.
+$EDITOR harvey.yaml
 
 # 4. Choose what makes a good prospect (see below — this one matters)
 harvey signals --confirm free
@@ -147,9 +189,9 @@ harvey run
 
 ## You confirm what it looks for
 
-This is the part that makes Harvey different from a black box, and it is deliberately not skippable.
+This is the part that makes the agent different from a black box, and it is deliberately not skippable.
 
-Harvey knows how to collect **23 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
+The agent knows how to collect **23 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
 
 ```bash
 harvey signals                       # review the catalog
@@ -183,7 +225,7 @@ Has a marketing agency  AND  running Google Ads  AND NOT  already has online boo
 → 23 companies
 ```
 
-That is a campaign with a reason behind it. You know exactly why each of those 23 is on the list, and so does the email Harvey writes them.
+That is a campaign with a reason behind it. You know exactly why each of those 23 is on the list, and so does the email the agent writes them.
 
 ---
 
@@ -203,7 +245,7 @@ harvey discover               # go
 
 | Source | Cost | Free tier | Best for |
 |---|---|---|---|
-| **OpenStreetMap** *(default)* | free | unlimited, no account | Trying the whole pipeline before paying anyone. Coverage is thin for businesses without a storefront: OSM maps premises, so whole trades are barely present (under 2,000 roofers and under 2,300 plumbers in the entire US). Harvey says so in the UI rather than quietly under-delivering. |
+| **OpenStreetMap** *(default)* | free | unlimited, no account | Trying the whole pipeline before paying anyone. Coverage is thin for businesses without a storefront: OSM maps premises, so whole trades are barely present (under 2,000 roofers and under 2,300 plumbers in the entire US). The agent says so in the UI rather than quietly under-delivering. |
 | **DataForSEO Business Listings** | $0.372 / 1,000 | $1 credit | Local trades, clinics, contractors. Phone, domain, rating, claimed status — and it can filter for businesses with **no website at all**. |
 | **DataForSEO SERP** | $0.0018 / search | $1 credit + free sandbox | Rank as the buying signal. |
 | **Serper** | ~$0.30–1.00 / 1,000 | 2,500 free, no card | The easiest paid one to try. |
@@ -218,7 +260,7 @@ Cities geocode themselves (cached forever, one lookup each). Directories, aggreg
 
 Homepage, `robots.txt`, `sitemap.xml`, plus the team and careers pages when they exist — then regex over HTML already in hand. Out comes the incumbent agency, the ad pixels, the missing schema, the abandoned blog, the open roles, the named humans.
 
-Agency detection is the compounding one. Almost every agency credits itself in the footer, and Harvey scores the wording: *"Powered by"* / *"Website by"* → 0.9 confidence; a bare descriptive link → 0.75; an unlabelled link → 0.35 and **not recorded**. A wrong incumbent in an email is worse than saying nothing.
+Agency detection is the compounding one. Almost every agency credits itself in the footer, and the agent scores the wording: *"Powered by"* / *"Website by"* → 0.9 confidence; a bare descriptive link → 0.75; an unlabelled link → 0.35 and **not recorded**. A wrong incumbent in an email is worse than saying nothing.
 
 ### 3. ENRICH — who decides
 
@@ -226,19 +268,19 @@ Free public registries first. Name plus title from the team page, confirmed agai
 
 ### 4. VERIFY — can you reach them
 
-Harvey learns each company's **address pattern** and verifies one candidate, rather than brute-forcing name variations. Raw SMTP probing is not viable from a laptop — outbound port 25 is usually blocked, and Google Workspace and Microsoft 365 accept everything from an unknown IP.
+The agent learns each company's **address pattern** and verifies one candidate, rather than brute-forcing name variations. Raw SMTP probing is not viable from a laptop — outbound port 25 is usually blocked, and Google Workspace and Microsoft 365 accept everything from an unknown IP.
 
 Every address is tagged honestly: `verified` / `risky` (catch-all) / `guess` / `invalid`. **Only deliverable ones are ever sent to.** A guess is never treated as a win.
 
-> Harvey is worth running even if you never let it send. `harvey export` writes a sequencer-ready CSV of everything it found.
+> The agent is worth running even if you never let it send. `harvey export` writes a sequencer-ready CSV of everything it found.
 
 ---
 
 ## The skills library
 
-Harvey's sales knowledge lives in `skills/` as **plain Markdown you can edit**. There is no fine-tuning, no vector store, no retrieval step. Before an agent runs, the skills it needs are concatenated straight into its prompt. Change a file, and the next heartbeat behaves differently — no restart, no code change.
+The agent's sales knowledge lives in `skills/` as **plain Markdown you can edit**. There is no fine-tuning, no vector store, no retrieval step. Before an agent runs, the skills it needs are concatenated straight into its prompt. Change a file, and the next heartbeat behaves differently — no restart, no code change.
 
-This is the main way you shape Harvey. If its emails are too pushy, edit `email_frameworks.md`. If it mishandles a specific objection, edit `objection_handling.md` and add the response you'd actually give.
+This is the main way you shape the agent. If its emails are too pushy, edit `email_frameworks.md`. If it mishandles a specific objection, edit `objection_handling.md` and add the response you'd actually give.
 
 ### What ships
 
@@ -250,7 +292,7 @@ This is the main way you shape Harvey. If its emails are too pushy, edit `email_
 
 **`lead_qualification.md`** — **BANT** for the first screen, ICP scoring 1–10 for prioritization, **MEDDIC** for anything complex. Includes explicit disqualification criteria, which matter more than the qualification ones.
 
-**`sales_methodology.md`** — The operating philosophy: the ABC loop, how a conversation should flow across stages, tone calibration, and the ethical lines Harvey does not cross.
+**`sales_methodology.md`** — The operating philosophy: the ABC loop, how a conversation should flow across stages, tone calibration, and the ethical lines the agent does not cross.
 
 **`offer_strategy.md`** — The offer ladder by engagement level, and the rule that governs it: *never lead with an offer, never pitch in a cold email.* First contact exists to start a conversation. Offers come out only after genuine interest.
 
@@ -260,12 +302,12 @@ This is the main way you shape Harvey. If its emails are too pushy, edit `email_
 
 **`linkedin_outreach.md`** — Connection sequences and rate limits, opening with the risk section it should open with: automating LinkedIn violates their ToS, never use a fake identity, and if someone asks whether this is automated, say yes immediately.
 
-**Generated for your product by `harvey train <url>`:**
+**Written for SourceContacts** (upstream, `harvey train <url>` generates them for a product):
 
-- **`product_knowledge.md`** — what you sell, the benefits, pricing, use cases, the pain you solve, buying triggers
-- **`competitive_intel.md`** — battle cards per competitor, differentiation angles, migration paths
+- **`product_knowledge.md`** — what SourceContacts sells, what is in a pack, how pricing is handled (quoted per order), who it is for, disqualifiers
+- **`competitive_intel.md`** — alternatives described by type (self-serve contact databases, in-house research) with responses; no named competitors
 
-*(Both are gitignored. Your positioning and pricing shouldn't land in a public repo by accident.)*
+*(Upstream gitignores both, so a product's positioning and pricing don't land in a public repo by accident. This fork tracks them: they contain no prices.)*
 
 ### Which agent gets which
 
@@ -291,7 +333,7 @@ Adding a skill: write the file, add its name to `skill_map` in `harvey/brain.py`
 
 ## The sub-agents
 
-Harvey feels like one agent. Underneath it's five, each loaded with different skills.
+SourceContacts Outbound feels like one agent. Underneath it's five, each loaded with different skills.
 
 | Agent | What it does |
 |---|---|
@@ -307,7 +349,7 @@ Conversation stages: `initial_outreach → engaged → qualifying → presenting
 
 ## Nothing sends without you
 
-By default **every outgoing email waits for your approval.** Harvey is a copilot until you decide otherwise.
+By default **every outgoing email waits for your approval.** The agent is a copilot until you decide otherwise.
 
 The dashboard's Outbox is a decisions desk: one email fills the pane, the rest wait in a rail, and you work the queue with `A` approve, `R` reject, `J`/`K` to move. That shape is deliberate — a wall of stacked drafts invites a single approve-all reflex, which is exactly the review the approval ladder exists to force.
 
@@ -321,7 +363,7 @@ Before anything leaves, a **deterministic pre-send gate** — no model involved 
 
 Optionally, the same step can ask [Precleared](https://precleared.dev) whether cold email to each new address is allowed before the first one goes out. See [Legal and deliverability](#legal-and-deliverability).
 
-When you trust it, set `channels.email.require_approval: false` for full autopilot.
+When you trust it, set `channels.email.require_approval: false` for full autopilot. For SourceContacts, keep it `true` until counsel has signed off on live sending.
 
 ---
 
@@ -338,18 +380,31 @@ Plain HTML, CSS and JavaScript served from `harvey/web/`. No build step, no fram
 - **Discover** — the provider menu with prices side by side, an estimate, then a run
 - **Companies / Contacts** — everything found, with CSV export
 - **Outbox** — the decisions desk
-- **Conversations** — every reply and how Harvey handled it
+- **Conversations** — every reply and how the agent handled it
 - **Usage** — Claude or Codex quota gauges and per-agent token counts. No dollar figures: you're on a subscription, you aren't billed per token, and pretending otherwise would be theater.
 
 Three rules hold the interface together:
 
-**The interface carries no colour.** The chrome is warm greyscale in both modes, so the only coloured thing on screen is status — if something has a hue, it means something.
+**The interface carries no colour.** The chrome uses the neutral greys and near-black primary of the SourceContacts portal in both modes, so the only coloured thing on screen is status — if something has a hue, it means something.
 
 **One status vocabulary.** Prospects, campaigns, conversations, the outbox, signals and email deliverability all resolve to the same five tones, so "waiting on you" looks identical wherever it appears.
 
 **Every figure is monospaced and tabular**, so columns of numbers line up and a value changing doesn't shift the layout.
 
 Appearance has three states, not two. `auto` follows your OS and is the default, so the dashboard matches the rest of your machine until you deliberately pick light or dark. Dark isn't a separate design — it's the same design re-tokenised.
+
+---
+
+## MCP server
+
+`harvey mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, so Claude Code or the Claude desktop app can read the pipeline and pause sending. The server is named `sourcecontacts`; `python -m harvey.mcp_server` starts the same server.
+
+- **Read tools, always on:** pipeline status, companies and their contacts, prospects, campaigns, conversations, the outbox, signals, cohort counts, discovery providers and cost estimates, and recent activity. They open the database read-only.
+- **Kill switch, always on:** `pause_sending`.
+- **Gated writes:** approving or rejecting one outbox email at a time, confirming or rejecting signals, and resuming sending. They are refused unless harvey.yaml has `mcp: {allow_writes: true}`, and every change is logged with source `mcp`.
+- No tool sends email, runs discovery or profiling, starts or stops the agent, or reads `.env`.
+
+For Claude Code, copy `.mcp.json.example` to `.mcp.json` and start Claude Code from the repository folder. Desktop app setup, the full tool list and the note on prompt injection are in [docs/mcp.md](docs/mcp.md). For SourceContacts, keep writes off until counsel has signed off on live sending.
 
 ---
 
@@ -385,7 +440,7 @@ Two files, both plain text.
 
 **`.env`** — credentials. Every variable documented inline with where to get it. The only required one is a mail provider; everything else is optional.
 
-**`harvey.yaml`** — who Harvey is and who it sells to:
+**`harvey.yaml`** — who the agent sends as and who it sells to:
 
 ```yaml
 persona:      { name, company, role, email, tone }
@@ -400,9 +455,11 @@ brain:        { provider: claude | codex, model, reasoning_effort }   # optional
 
 `max_daily_claude_percent` caps whichever subscription `brain.provider` uses (the name predates Codex support).
 
-If `harvey.local.yaml` exists it wins. It's gitignored, so a fork can carry real product configuration while the tracked `harvey.yaml` stays a template — nobody publishes their positioning and pricing by accident.
+If `harvey.local.yaml` exists it wins. It's gitignored. In this fork the tracked `harvey.yaml` carries the SourceContacts product configuration, with no prices and a placeholder sender.
 
 ### Commands
+
+`sourcecontacts` is an alias for `harvey` (`sourcecontacts status` runs `harvey status`); the commands below use `harvey`.
 
 ```bash
 harvey run                   # the heartbeat loop
@@ -418,15 +475,16 @@ harvey export                # deliverable prospects → CSV
 harvey sending pause|resume  # kill switch
 harvey gmail auth            # one-time Gmail OAuth
 harvey microsoft auth|test  # one-time Microsoft 365 sign-in (docs/microsoft365.md)
+harvey mcp                   # MCP server for Claude Code or the desktop app (docs/mcp.md)
 ```
 
 
 ## Using a ChatGPT plan instead (Codex)
 
-Claude is the default and needs no change. If you'd rather spend a ChatGPT plan (Plus, Pro, Business, …), Harvey can think through the [Codex CLI](https://developers.openai.com/codex) instead — still a subscription, never per-token API billing.
+Claude is the default and needs no change. If you'd rather spend a ChatGPT plan (Plus, Pro, Business, …), the agent can think through the [Codex CLI](https://developers.openai.com/codex) instead — still a subscription, never per-token API billing.
 
 ```bash
-npm install -g @openai/codex@0.159.3   # the Codex version Harvey has verified (see Requirements)
+npm install -g @openai/codex@0.159.3   # the Codex version the agent has verified (see Requirements)
 codex login                            # choose "Sign in with ChatGPT" — API-key logins are refused
 ```
 
@@ -441,30 +499,30 @@ brain:
 
 What to know:
 
-- **It's one or the other.** Harvey uses exactly the provider you configure. If Codex fails, the call fails with a clear log message; it never falls back to Claude (or to an API key). A Codex-only machine doesn't need Claude installed.
-- **Your Codex setup is left alone.** Each call runs throwaway `codex` processes in a private temporary home and empty workspace, so your `~/.codex/config.toml`, MCP servers, plugins, hooks, skills, `AGENTS.md` and memories are never loaded, and Harvey's model choice never changes your own Codex default.
-- **No tools, verified before every prompt.** Prompts contain untrusted text (prospect replies, scraped pages), so the model must have nothing to act with. Harvey disables every tool-providing Codex feature, web search, sub-agents, hooks, skills and project instructions, starts the thread with no execution environment, and then checks Codex's own reports (effective config, account type, thread settings, MCP status, hooks) before sending anything. Anything it can't confirm stops the call. During the turn, any attempted tool call, approval request or non-text item kills the runtime. A read-only sandbox is also set, as extra protection only.
-- **Your login only goes to OpenAI.** Before your login is put into the runtime at all, Harvey starts Codex without it and checks that requests would go to the built-in OpenAI provider and the default ChatGPT endpoint. Any custom provider, overridden built-in provider, base URL, telemetry exporter or other endpoint in any Codex config layer (for example `/etc/codex/config.toml` or a managed config) stops the call there.
-- **Login handling.** Harvey supports Codex's file credential storage (`~/.codex/auth.json`, or `$CODEX_HOME/auth.json`, mode `600`): the default unless you've configured an OS keyring. Keyring storage isn't supported. On every call Harvey reads that file (read-only, never writing or moving it) and gives the runtime a private copy *without the refresh token*, deleted after the call. Codex therefore can't change or renew your real login. When the login has expired, or is due for Codex's routine renewal (after about 8 days), Codex calls stop with "Your Codex login has expired or is due for renewal". Use Codex once yourself (it renews the login automatically) or run `codex login`, and Harvey picks up the renewed login on its next call. Harvey never renews it for you.
-- **Models.** Set `brain.model` to an exact model ID from your account's catalog, including Luna, Sol, and Terra models such as `gpt-5.6-luna`, `gpt-6.1-sol`, and `gpt-5.6-terra`. `gpt-5.5` remains supported when present in your account's catalog and is the setup suggestion. Harvey creates a private catalog copy that preserves model capabilities while selecting direct tool mode and removing experimental tools. The model receives no tools under Harvey's lockdown. A blank `model` selects the highest-priority listed model that can use this configuration; hidden models require an explicit ID. An explicit model is used exactly or the call fails. Unknown model IDs and unrecognized tool modes are rejected. Availability depends on your ChatGPT account.
-- **Quota.** The budget gate and dashboard read your ChatGPT plan's real rate-limit windows from Codex, for the limit bucket that applies to your model, and compare them to `usage.max_daily_claude_percent`. If Codex reports that usage is blocked, or a call fails on the plan's usage limit, Harvey treats the plan as full (even when no window is reported) and stops Codex calls for an hour. If the limits can't be read, the dashboard and `harvey usage` say "Quota unavailable" and the budget falls back to Harvey's own daily call count. Usage is recorded per provider; Codex calls are logged with tokens but no dollar cost, because the plan isn't billed per token.
-- **When Codex can't be used, Harvey pauses rather than guessing.** Before each heartbeat, Harvey checks everything a call needs except the prompt itself: the Codex CLI version, the isolation, your login (expired or due for renewal), your ChatGPT account, and that your configured model can run with no tools. No prompt is sent, so nothing is used from your plan beyond a quick account check. If something is wrong, the whole cycle is skipped: no reply is read or marked handled, nothing is drafted or sent. The log line, `harvey status`, and the dashboard's Actions card say "Codex paused" and why. If Codex stops working part-way through a cycle (for example the plan hits its usage limit), the reply being handled is left exactly as it was for a clean retry, not escalated, half-recorded or lost, and that cycle sends nothing. Fix the cause (usually `codex login`), and Harvey resumes on its next heartbeat: a renewed login or reinstalled CLI is noticed immediately, a usage-limit pause ends after an hour, and other fixes are picked up within 30 minutes. `harvey status --check` runs the same check on demand and exits non-zero if it fails. Brief failures (a crash or timeout) just skip one cycle. Harvey never falls back to Claude or an API key.
-- **Requirements.** **macOS or Linux**, Codex CLI **0.159.3** exactly, and Node.js for its npm package. **Windows isn't supported for Codex:** Harvey refuses it there before reading your login; use the Claude provider on Windows. Harvey checks the Codex version before every call and refuses any other version, including newer ones, because a different Codex can add tools Harvey's lockdown doesn't know about. Support for a new version comes with a Harvey update. Live use with a real ChatGPT account has been verified on macOS and ARM64 Linux. The offline suites also passed on x86-64 Linux under CPU emulation; CI covers Linux and macOS. The Docker image ships the Claude CLI only, so Codex isn't supported in Docker. To re-verify the lockdown offline against your installed CLI, with no credentials or network: `HARVEY_CODEX_CLI_TESTS=1 pytest tests/test_codex_cli_surface.py`.
+- **It's one or the other.** The agent uses exactly the provider you configure. If Codex fails, the call fails with a clear log message; it never falls back to Claude (or to an API key). A Codex-only machine doesn't need Claude installed.
+- **Your Codex setup is left alone.** Each call runs throwaway `codex` processes in a private temporary home and empty workspace, so your `~/.codex/config.toml`, MCP servers, plugins, hooks, skills, `AGENTS.md` and memories are never loaded, and the agent's model choice never changes your own Codex default.
+- **No tools, verified before every prompt.** Prompts contain untrusted text (prospect replies, scraped pages), so the model must have nothing to act with. The agent disables every tool-providing Codex feature, web search, sub-agents, hooks, skills and project instructions, starts the thread with no execution environment, and then checks Codex's own reports (effective config, account type, thread settings, MCP status, hooks) before sending anything. Anything it can't confirm stops the call. During the turn, any attempted tool call, approval request or non-text item kills the runtime. A read-only sandbox is also set, as extra protection only.
+- **Your login only goes to OpenAI.** Before your login is put into the runtime at all, the agent starts Codex without it and checks that requests would go to the built-in OpenAI provider and the default ChatGPT endpoint. Any custom provider, overridden built-in provider, base URL, telemetry exporter or other endpoint in any Codex config layer (for example `/etc/codex/config.toml` or a managed config) stops the call there.
+- **Login handling.** The agent supports Codex's file credential storage (`~/.codex/auth.json`, or `$CODEX_HOME/auth.json`, mode `600`): the default unless you've configured an OS keyring. Keyring storage isn't supported. On every call the agent reads that file (read-only, never writing or moving it) and gives the runtime a private copy *without the refresh token*, deleted after the call. Codex therefore can't change or renew your real login. When the login has expired, or is due for Codex's routine renewal (after about 8 days), Codex calls stop with "Your Codex login has expired or is due for renewal". Use Codex once yourself (it renews the login automatically) or run `codex login`, and the agent picks up the renewed login on its next call. The agent never renews it for you.
+- **Models.** Set `brain.model` to an exact model ID from your account's catalog, including Luna, Sol, and Terra models such as `gpt-5.6-luna`, `gpt-6.1-sol`, and `gpt-5.6-terra`. `gpt-5.5` remains supported when present in your account's catalog and is the setup suggestion. The agent creates a private catalog copy that preserves model capabilities while selecting direct tool mode and removing experimental tools. The model receives no tools under the agent's lockdown. A blank `model` selects the highest-priority listed model that can use this configuration; hidden models require an explicit ID. An explicit model is used exactly or the call fails. Unknown model IDs and unrecognized tool modes are rejected. Availability depends on your ChatGPT account.
+- **Quota.** The budget gate and dashboard read your ChatGPT plan's real rate-limit windows from Codex, for the limit bucket that applies to your model, and compare them to `usage.max_daily_claude_percent`. If Codex reports that usage is blocked, or a call fails on the plan's usage limit, the agent treats the plan as full (even when no window is reported) and stops Codex calls for an hour. If the limits can't be read, the dashboard and `harvey usage` say "Quota unavailable" and the budget falls back to the agent's own daily call count. Usage is recorded per provider; Codex calls are logged with tokens but no dollar cost, because the plan isn't billed per token.
+- **When Codex can't be used, the agent pauses rather than guessing.** Before each heartbeat, the agent checks everything a call needs except the prompt itself: the Codex CLI version, the isolation, your login (expired or due for renewal), your ChatGPT account, and that your configured model can run with no tools. No prompt is sent, so nothing is used from your plan beyond a quick account check. If something is wrong, the whole cycle is skipped: no reply is read or marked handled, nothing is drafted or sent. The log line, `harvey status`, and the dashboard's Actions card say "Codex paused" and why. If Codex stops working part-way through a cycle (for example the plan hits its usage limit), the reply being handled is left exactly as it was for a clean retry, not escalated, half-recorded or lost, and that cycle sends nothing. Fix the cause (usually `codex login`), and the agent resumes on its next heartbeat: a renewed login or reinstalled CLI is noticed immediately, a usage-limit pause ends after an hour, and other fixes are picked up within 30 minutes. `harvey status --check` runs the same check on demand and exits non-zero if it fails. Brief failures (a crash or timeout) just skip one cycle. The agent never falls back to Claude or an API key.
+- **Requirements.** **macOS or Linux**, Codex CLI **0.159.3** exactly, and Node.js for its npm package. **Windows isn't supported for Codex:** The agent refuses it there before reading your login; use the Claude provider on Windows. The agent checks the Codex version before every call and refuses any other version, including newer ones, because a different Codex can add tools the agent's lockdown doesn't know about. Support for a new version comes with an upstream update. Live use with a real ChatGPT account has been verified on macOS and ARM64 Linux. The offline suites also passed on x86-64 Linux under CPU emulation; CI covers Linux and macOS. The Docker image ships the Claude CLI only, so Codex isn't supported in Docker. To re-verify the lockdown offline against your installed CLI, with no credentials or network: `HARVEY_CODEX_CLI_TESTS=1 pytest tests/test_codex_cli_surface.py`.
 - **Overhead.** Each call checks the CLI version, starts Codex once without your login to verify its configuration, reads the model catalog, then starts it again to run the prompt; each heartbeat's check does the same without the prompt. That adds a few seconds per call, and one Brain's Codex calls run one at a time.
 
 ---
 
 ## Legal and deliverability
 
-Harvey automates outreach, but **you are the sender.** Cold email is legal in most places when done right and expensive when done wrong — CAN-SPAM penalties run to $53,088 per email. Harvey ships with compliant defaults. Keep them.
+The agent automates outreach, but **you are the sender.** Cold email is legal in most places when done right and expensive when done wrong — CAN-SPAM penalties run to $53,088 per email. The agent ships with compliant defaults. Keep them.
 
-**CAN-SPAM (US).** Truthful subject line and accurate from-address — Harvey's copywriting rules forbid fake "re:" threads and impersonation. A working opt-out, honored fast: Harvey treats any opt-out wording as immediate and permanent. Your physical mailing address in the footer — configure this before your first campaign.
+**CAN-SPAM (US).** Truthful subject line and accurate from-address — the agent's copywriting rules forbid fake "re:" threads and impersonation. A working opt-out, honored fast: the agent treats any opt-out wording as immediate and permanent. Your physical mailing address in the footer — configure this before your first campaign.
 
-**GDPR / PECR (EU & UK).** B2B cold email needs a defensible legitimate interest: the pitch must be genuinely relevant to that person's role, you must know where the data came from, and objecting must be effortless. If you can't say why a specific person would care, Harvey shouldn't email them — and its qualification rules say so.
+**GDPR / PECR (EU & UK).** B2B cold email needs a defensible legitimate interest: the pitch must be genuinely relevant to that person's role, you must know where the data came from, and objecting must be effortless. If you can't say why a specific person would care, the agent shouldn't email them — and its qualification rules say so.
 
-**Per-recipient check (optional).** Those rules turn on facts about each recipient: a UK sole trader needs consent where a limited company doesn't, Germany wants prior consent even for business email, and Canada's CASL depends on whether the address was published. With `compliance.precleared.enabled: true`, Harvey asks [Precleared](https://precleared.dev) about each new recipient before the first cold email. Anything other than `ok_to_email` holds that email back, with the rule and the next step shown in the Outbox, and the signed receipt id is logged with every send. One check per address, cached for 30 days (changing the sender country, address source or product description triggers a fresh check); replies are never checked; native providers (Gmail, SMTP) only. Precleared receives the recipient's address, your sender country, the address source and your product description. Without a key it allows 10 checks a day, and a free key (`PRECLEARED_API_KEY`) allows 25. Put the setting in `harvey.yaml`, or in `harvey.local.yaml` if you trained Harvey, since that file wins.
+**Per-recipient check (optional).** Those rules turn on facts about each recipient: a UK sole trader needs consent where a limited company doesn't, Germany wants prior consent even for business email, and Canada's CASL depends on whether the address was published. With `compliance.precleared.enabled: true`, the agent asks [Precleared](https://precleared.dev) about each new recipient before the first cold email. Anything other than `ok_to_email` holds that email back, with the rule and the next step shown in the Outbox, and the signed receipt id is logged with every send. One check per address, cached for 30 days (changing the sender country, address source or product description triggers a fresh check); replies are never checked; native providers (Gmail, SMTP) only. Precleared receives the recipient's address, your sender country, the address source and your product description. Without a key it allows 10 checks a day, and a free key (`PRECLEARED_API_KEY`) allows 25. Put the setting in `harvey.yaml`, or in `harvey.local.yaml` if you trained the agent, since that file wins.
 
-**Bot disclosure.** Some jurisdictions require disclosing automation. Harvey is instructed to answer truthfully, always, if a prospect asks whether they're talking to an AI. Never configure it otherwise.
+**Bot disclosure.** Some jurisdictions require disclosing automation. The agent is instructed to answer truthfully, always, if a prospect asks whether they're talking to an AI. Never configure it otherwise.
 
 **LinkedIn.** Browser automation violates LinkedIn's ToS and can get the account restricted. Off by default. If you turn it on, use an account you can afford to lose.
 
@@ -474,7 +532,7 @@ Harvey automates outreach, but **you are the sender.** Cold email is legal in mo
 2. Set up **SPF, DKIM and DMARC** on it. Without all three, Gmail junks you.
 3. **Warm up for 2–4 weeks** before real volume.
 4. **Ramp slowly** — 10–20/day per inbox, adding ~5/day. The `max_daily_sends: 50` default is a ceiling, not a target.
-5. **Watch bounces.** Above ~3%, stop and fix list quality. Harvey trips its own kill switch past your configured threshold.
+5. **Watch bounces.** Above ~3%, stop and fix list quality. The agent trips its own kill switch past your configured threshold.
 
 *None of this is legal advice. Sending at scale or into regulated industries? Talk to a lawyer.*
 
@@ -492,15 +550,15 @@ Harvey automates outreach, but **you are the sender.** Cold email is legal in mo
 
 **Claude headless mode fails** — `claude login`, and confirm the subscription is active. Test with `claude -p "say hi"`. In Docker, mount `~/.claude` into the container.
 
-**Codex calls fail** — Read the log line; every Codex error says what to do. "Not logged in" or "expired or is due for renewal" → use Codex once or run `codex login` with ChatGPT. "Hasn't been verified with Harvey" → install the supported Codex version named in the message. "Isolation could not be verified" → a Codex config layer outside your `~/.codex` (for example a managed or `/etc/codex` config) forces a tool, hook, MCP server, instructions or custom endpoint back on; Harvey refuses to send prompts until it's gone. Model catalog errors → choose an available model ID from the catalog shown in the message, or leave `brain.model` blank to select a listed model. Harvey never switches to Claude on its own.
+**Codex calls fail** — Read the log line; every Codex error says what to do. "Not logged in" or "expired or is due for renewal" → use Codex once or run `codex login` with ChatGPT. "Hasn't been verified with Harvey" → install the supported Codex version named in the message. "Isolation could not be verified" → a Codex config layer outside your `~/.codex` (for example a managed or `/etc/codex` config) forces a tool, hook, MCP server, instructions or custom endpoint back on; the agent refuses to send prompts until it's gone. Model catalog errors → choose an available model ID from the catalog shown in the message, or leave `brain.model` blank to select a listed model. The agent never switches to Claude on its own.
 
 **Discovery finds nothing** — Confirm signals first (`harvey signals --confirm free`); nothing is collected until you do. If you're on the free OpenStreetMap source, it only covers mapped trades and is thin for service-area businesses — `harvey discover --providers` shows the alternatives.
 
-**Overpass is throttling** — It's free volunteer infrastructure. Harvey walks three mirrors before giving up. Wait a few minutes, or use a paid provider for bulk work.
+**Overpass is throttling** — It's free volunteer infrastructure. The agent walks three mirrors before giving up. Wait a few minutes, or use a paid provider for bulk work.
 
 **Emails land in spam** — Almost always the domain, not the copy. Check SPF/DKIM/DMARC, confirm warmup ran, halve your volume.
 
-**Harvey does nothing during the day** — Check `quiet_hours` and whether it hit `max_daily_claude_percent`. `harvey status` shows current state; the `actions` table logs every decision.
+**The agent does nothing during the day** — Check `quiet_hours` and whether it hit `max_daily_claude_percent`. `harvey status` shows current state; the `actions` table logs every decision.
 
 **How do I stop it right now?** — `Ctrl+C`, or `harvey sending pause` to stop outbound while leaving the loop running. State is in SQLite, so it resumes cleanly.
 
@@ -516,10 +574,11 @@ harvey/
 ├── brain.py             # Claude/Codex provider selection + skills + usage
 ├── codex.py             # Isolated Codex subscription runtime
 ├── state.py             # SQLite schema, migrations, observations, cohorts
-├── signals.py           # the 23-signal catalog Harvey proposes
+├── signals.py           # the 23-signal catalog the agent proposes
 ├── pipeline.py          # DISCOVER → PROFILE chaining
 ├── gate.py              # deterministic pre-send checks
 ├── dashboard.py         # FastAPI JSON API
+├── mcp_server.py        # MCP server for Claude Code (docs/mcp.md)
 ├── collectors/
 │   ├── discover.py      # provider adapters, junk filtering, entity resolution
 │   └── profile.py       # the free HTTP profiler
@@ -529,16 +588,16 @@ harvey/
 
 skills/                  # ← the sales knowledge. Editable Markdown.
 prompts/                 # ← agent system prompts. Also editable Markdown.
-tests/                   # 242 tests
+tests/                   # pytest suite
 ```
 
 ---
 
 ## Philosophy
 
-**Autonomous doesn't mean unsupervised.** Quiet hours, spend caps, send limits, an approval queue, a deterministic pre-send gate, and a kill switch. Harvey asks before it spends and before it sends, until you tell it not to.
+**Autonomous doesn't mean unsupervised.** Quiet hours, spend caps, send limits, an approval queue, a deterministic pre-send gate, and a kill switch. The agent asks before it spends and before it sends, until you tell it not to.
 
-**You decide what a good prospect is.** Harvey proposes signals; you confirm them. A prospect list you can't explain is a prospect list you shouldn't send to.
+**You decide what a good prospect is.** The agent proposes signals; you confirm them. A prospect list you can't explain is a prospect list you shouldn't send to.
 
 **If it can be gotten deterministically, don't use a model.** Rank position, tech detection, junk filtering, the priority decision, the pre-send gate — all plain code. Claude or Codex is reserved for the parts that need judgment. That's why this runs on a subscription at all.
 
@@ -546,7 +605,7 @@ tests/                   # 242 tests
 
 **The database is the asset, not the agent.** The initial list is worth little. The same signals observed over quarters — who changed agencies, who started spending on ads, who let their content go stale — is worth a great deal.
 
-**Everything is editable.** Prompts, skills, config, the dashboard. All plain text. You don't need to be a developer to change how Harvey sells.
+**Everything is editable.** Prompts, skills, config, the dashboard. All plain text. You don't need to be a developer to change how the agent sells.
 
 ---
 
@@ -562,14 +621,10 @@ tests/                   # 242 tests
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current release: **0.2.1**.
+See [CHANGELOG.md](CHANGELOG.md). Current upstream release: **0.3.0**.
 
 ---
 
 ## License
 
-MIT
-
----
-
-*"Put that coffee down. Coffee is for closers."* — Blake, *Glengarry Glen Ross*
+MIT. Based on [Harvey](https://github.com/ethanplusai/harvey) by Ethan Rogers; see [LICENSE](LICENSE).

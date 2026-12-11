@@ -161,7 +161,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
         stop_event = asyncio.Event()
 
     logger.info("=" * 60)
-    logger.info("Harvey is online. Always Be Closing.")
+    logger.info("SourceContacts Outbound agent is online.")
     logger.info("=" * 60)
 
     try:
@@ -230,7 +230,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             problem = await brain.preflight()
             if problem:
                 logger.error(
-                    f"Harvey is paused: {problem} Nothing was sent or changed. "
+                    f"The agent is paused: {problem} Nothing was sent or changed. "
                     f"Re-checking in {config.usage.heartbeat_interval_minutes} minutes."
                 )
                 if await _interruptible_sleep(interval, stop_event):
@@ -349,13 +349,15 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             if await _interruptible_sleep(backoff, stop_event):
                 break
 
-    logger.info("Harvey shutting down. Deals don't close themselves, but I need a break.")
+    logger.info("SourceContacts Outbound agent shutting down.")
 
 
 def _needs_setup() -> bool:
     """Check if Harvey needs first-time setup."""
     from harvey.paths import PROJECT_ROOT
-    from harvey.config import _find_config_file, ConfigFileNotFoundError
+    from harvey.config import (
+        _find_config_file, ConfigFileNotFoundError, sender_is_placeholder,
+    )
 
     env_file = PROJECT_ROOT / ".env"
 
@@ -376,8 +378,12 @@ def _needs_setup() -> bool:
             config = yaml.safe_load(f)
         if not isinstance(config, dict):
             return True
-        company = (config.get("persona") or {}).get("company", "")
-        if company in ("Your Company", ""):
+        persona = config.get("persona") or {}
+        if persona.get("company", "") in ("Your Company", ""):
+            return True
+        # The tracked harvey.yaml ships with the company filled in, so the
+        # placeholder sender is what still marks it unconfigured.
+        if sender_is_placeholder(persona):
             return True
     except Exception:
         return True
@@ -411,7 +417,7 @@ def main():
     """Entry point."""
     # Check for first-time setup
     if _needs_setup():
-        print("\n  First time running Harvey? Let's get you set up.\n")
+        print("\n  First time running the SourceContacts Outbound agent? Let's get you set up.\n")
         from harvey.setup import run_setup
         asyncio.run(run_setup())
         return

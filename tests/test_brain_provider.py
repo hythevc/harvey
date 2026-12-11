@@ -467,6 +467,7 @@ def test_setup_writes_the_selection(tmp_path, monkeypatch):
 
     config_file = tmp_path / "harvey.yaml"
     monkeypatch.setattr(setup_mod, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(setup_mod, "LOCAL_CONFIG_FILE", tmp_path / "harvey.local.yaml")
     wizard.config = dict(BASE)
     wizard._write_config()
     assert yaml.safe_load(config_file.read_text())["brain"] == {"provider": "codex", "model": "gpt-5.5"}

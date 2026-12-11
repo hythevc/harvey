@@ -354,9 +354,9 @@ class Trainer:
             return None
         base_url = f"{parsed.scheme}://{domain}"
 
-        logger.info(f"Training Harvey on {base_url}...")
+        logger.info(f"Training the agent on {base_url}...")
         print(f"\n{'='*60}")
-        print(f"  Harvey Training Mode")
+        print(f"  SourceContacts Outbound training")
         print(f"  Learning from: {base_url}")
         print(f"{'='*60}\n")
 
@@ -520,7 +520,7 @@ resolves to the wrong place on Earth instead of failing loudly.
 "titles" MUST be literal job titles exactly as they'd appear on a business
 card or LinkedIn profile ("Owner", "CEO", "President", "Plant Manager",
 "Practice Manager") — never a customer-segment or persona label ("Business
-Owner Segment", "Decision Maker", "Healthcare Professional"). Harvey matches
+Owner Segment", "Decision Maker", "Healthcare Professional"). The agent matches
 a found contact's title against this list by substring, so a descriptive
 label instead of a real title means every real contact silently fails to
 match and gets discarded. If the buyer is an INDIVIDUAL bought into by
@@ -730,16 +730,18 @@ What prospects do instead of buying a solution like ours:
         company = product_info.get("company_name", "Your Company")
         product = product_info.get("product_name", "Your Product")
         tone = product_info.get("tone", "professional, consultative, confident")
-        # "www.acme.com" should yield harvey@acme.com, not harvey@www.acme.com
+        # "www.acme.com" should yield you@acme.com, not you@www.acme.com
         email_domain = domain.removeprefix("www.")
 
+        # The sender is a placeholder: a real person fills it in before
+        # anything is drafted (the dashboard's setup check looks for it).
         return {
             "persona": {
-                "name": "Harvey",
+                "name": "Your Name",
                 "company": company,
                 "role": "Business Development",
-                "email": f"harvey@{email_domain}",
-                "linkedin": f"linkedin.com/in/harvey-{email_domain.replace('.', '-')}",
+                "email": f"you@{email_domain}",
+                "linkedin": "",
                 "tone": tone,
             },
             "product": {
@@ -801,7 +803,7 @@ def main():
         print("  CLOUDFLARE_ACCOUNT_ID=your_account_id")
         print("  CLOUDFLARE_API_TOKEN=your_api_token")
         print("")
-        print("Without Cloudflare credentials, Harvey will use basic HTTP")
+        print("Without Cloudflare credentials, the trainer uses basic HTTP")
         print("scraping (no JavaScript rendering, limited page discovery).")
         sys.exit(1)
 

@@ -82,7 +82,7 @@ def require_supported_platform() -> None:
     if _PLATFORM == "darwin" or _PLATFORM.startswith("linux"):
         return
     raise CodexError(
-        "Harvey's Codex provider supports macOS and Linux only; it isn't "
+        "The agent's Codex provider supports macOS and Linux only; it isn't "
         "supported on Windows yet. Use the Claude provider there "
         "(brain.provider: claude in harvey.yaml).",
         kind="setup",
@@ -301,7 +301,7 @@ def _load_native_auth(home: Path | None = None) -> tuple[Path, dict]:
     except FileNotFoundError:
         raise _setup_error(
             f"No Codex login found at {auth_file}. Run 'codex login' and sign "
-            "in with ChatGPT. Harvey supports Codex's file credential storage "
+            "in with ChatGPT. The agent supports Codex's file credential storage "
             "only (cli_auth_credentials_store = \"file\", the default when no "
             "OS keyring is configured)."
         )
@@ -310,7 +310,7 @@ def _load_native_auth(home: Path | None = None) -> tuple[Path, dict]:
     if not stat.S_ISREG(st.st_mode):
         raise _setup_error(f"{auth_file} is not a regular file.")
     if st.st_uid != os.getuid():
-        raise _setup_error(f"{auth_file} is not owned by the user running Harvey.")
+        raise _setup_error(f"{auth_file} is not owned by the user running the agent.")
     if st.st_mode & 0o077:
         raise _setup_error(
             f"{auth_file} is readable by other users. Run: chmod 600 {auth_file}"
@@ -325,7 +325,7 @@ def _load_native_auth(home: Path | None = None) -> tuple[Path, dict]:
             or not isinstance(tokens.get("access_token"), str) or not tokens["access_token"]
             or not isinstance(tokens.get("id_token"), str) or not tokens["id_token"]):
         raise _setup_error(
-            "Codex is not logged in with a ChatGPT account. Harvey only uses "
+            "Codex is not logged in with a ChatGPT account. The agent only uses "
             "your ChatGPT subscription, never an API key. Run 'codex login' "
             "and choose 'Sign in with ChatGPT'."
         )
@@ -374,10 +374,10 @@ def build_access_snapshot(native: dict, now: float | None = None) -> dict:
             or refreshed is None
             or now - refreshed > CODEX_RENEWAL_AGE_SECONDS - RENEWAL_MARGIN_SECONDS):
         raise CodexError(
-            "Your Codex login has expired or is due for renewal. Harvey never "
+            "Your Codex login has expired or is due for renewal. The agent never "
             "renews Codex logins itself (it gives Codex a copy without the "
             "refresh token): use Codex once, which renews a login older than "
-            "8 days, or run 'codex login'. Harvey picks the renewed login up "
+            "8 days, or run 'codex login'. The agent picks the renewed login up "
             "on its next call.",
             kind="auth",
         )
@@ -402,8 +402,8 @@ def require_supported_version(version: str) -> None:
     if version not in SUPPORTED_CODEX_VERSIONS:
         raise _setup_error(
             f"Codex CLI {version or '(unknown version)'} hasn't been verified "
-            "with Harvey, so Harvey won't send it prompts: a different Codex can "
-            "add tools Harvey's lockdown doesn't know about. Supported: "
+            "with this agent, so the agent won't send it prompts: a different "
+            "Codex can add tools the agent's lockdown doesn't know about. Supported: "
             f"{', '.join(SUPPORTED_CODEX_VERSIONS)}. Install one with: "
             f"{CODEX_INSTALL_HINT}"
         )
@@ -740,8 +740,8 @@ def require_toolless_model(catalog: dict, model: str) -> None:
         usable = [slug for slug, m in catalog.items() if model_tools_removable(m)]
         hint = f" Models that work: {', '.join(usable)}." if usable else ""
         raise CodexError(
-            f"Codex model '{model}' always exposes tools that Harvey cannot "
-            f"disable ({describe_model(entry)}), so Harvey won't send it "
+            f"Codex model '{model}' always exposes tools that the agent cannot "
+            f"disable ({describe_model(entry)}), so the agent won't send it "
             f"prompts.{hint} Set brain.model in harvey.yaml.",
             kind="isolation",
         )
@@ -767,7 +767,7 @@ def pick_default_model(catalog: dict) -> str:
             raise CodexError(
                 "Codex lists no model whose tools can all be disabled, but these "
                 f"unlisted ones can: {', '.join(_safe_name(s) for s in unlisted)}. "
-                "Harvey won't pick an unlisted model on its own; to use one, set "
+                "The agent won't pick an unlisted model on its own; to use one, set "
                 "brain.model in harvey.yaml.",
                 kind="setup",
             )
@@ -1235,7 +1235,7 @@ class CodexClient:
         if not path:
             raise _setup_error(
                 f"Codex CLI not found. Install it ({CODEX_INSTALL_HINT}), "
-                "run 'codex login' with ChatGPT, then restart Harvey."
+                "run 'codex login' with ChatGPT, then restart the agent."
             )
         return path
 
@@ -1438,7 +1438,7 @@ class CodexClient:
                 "Codex is not logged in. Run 'codex login' and sign in with ChatGPT.",
                 kind="auth")
         raise _setup_error(
-            "Codex is logged in with an API key or another provider. Harvey "
+            "Codex is logged in with an API key or another provider. The agent "
             "only uses a ChatGPT subscription; run 'codex login' with ChatGPT.")
 
     async def _mcp_status_pages(self, server: _AppServer, thread_id: str, deadline: float):

@@ -1,9 +1,80 @@
 # Changelog
 
-Notable changes to Harvey. Dates are release dates; the format follows
+Notable changes to Harvey and to this SourceContacts fork of it. Dates are
+release dates; the format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) loosely and versions
 follow [semver](https://semver.org/), with the caveat that Harvey is pre-1.0 and
 minor versions can still change behaviour.
+
+## [Unreleased] — SourceContacts fork
+
+### Added
+
+- **MCP server.** `harvey mcp` runs a Model Context Protocol server over stdio
+  for Claude Code and the Claude desktop app. Read tools are always on and open
+  the database read-only, and `pause_sending` always works. Approving or
+  rejecting one outbox email, confirming or rejecting signals and resuming
+  sending need `mcp: {allow_writes: true}` in the repository's harvey.yaml (or
+  its harvey.local.yaml), and each change is logged with source `mcp`. The
+  server never reads a config from the folder it was started in. Scraped text,
+  including company domains, is returned only inside `untrusted_text`. See
+  [docs/mcp.md](docs/mcp.md).
+- **`sourcecontacts` command**, an alias for `harvey`.
+
+### Changed
+
+- **Rebranded as SourceContacts Outbound.** This fork of
+  [Harvey](https://github.com/ethanplusai/harvey) (MIT, Ethan Rogers) is
+  configured to sell SourceContacts packs. The Python package, the `harvey`
+  command, `harvey.yaml`, the `HARVEY_*` variables, `data/harvey.db`, internal
+  identifiers and `LICENSE` keep their upstream names and content.
+- **Dashboard.** The title is "SourceContacts — Outbound", the masthead is a
+  text wordmark, and copy that named Harvey now says "the agent". Colours follow
+  the SourceContacts portal: neutral greys and a near-black primary in both
+  modes, with headings in the vendored Geist instead of Newsreader. Text and
+  form-field borders meet WCAG AA in both modes, which darkens the tertiary text
+  and two dark-mode status colours slightly. Conversation threads label the
+  agent's messages "agent" instead of the stored value `harvey`, and the Usage
+  tab's daily bars and the Outbox's "Sending is paused" banner show their
+  colours again (they used colour tokens that did not exist).
+- **Setup, logs and training.** The setup wizard, heartbeat log lines, trainer
+  output, Gmail and Microsoft 365 sign-in pages and the Python version error
+  say SourceContacts Outbound or "the agent". The wizard no longer suggests
+  "Harvey" as the sender name, and `harvey train` writes a placeholder sender
+  ("Your Name", `you@<domain>`) instead of `harvey@<domain>`. The dashboard's
+  setup checklist and `harvey run` treat the sender as unconfigured while it
+  has no real name, the placeholder role, or an address that is `you@...` or
+  on an `.example` or `example.com` domain.
+- **Setup wizard.** When the config already describes a product, `harvey setup`
+  keeps its product, offer and ICP, asks only for the sender, and offers the
+  config's own limits and quiet hours as the defaults. It edits only the values
+  that changed, so harvey.yaml keeps its comments. Training from a URL in the
+  wizard writes harvey.local.yaml, as `harvey train` does.
+- **CLI.** `harvey --help`, command output and the Claude and Codex error
+  messages say SourceContacts Outbound or "the agent", and the package metadata
+  points to the fork's repository.
+- **Discovery** treats a website value whose host contains spaces or
+  punctuation as having no domain. Such text came from an edited listing, such
+  as an OpenStreetMap website tag, and was stored as the company's domain.
+- **Prompts and skills** no longer call the agent Harvey. The reply history
+  given to the model labels the agent's own messages with `persona.name`, and
+  the scoring prompt treats an agency in the target industries as a prospect,
+  not a competitor.
+- **`harvey.yaml` sells SourceContacts:** researched packs for UK and EU B2B
+  teams without a GTM engineer, and white-label packs for outbound and GTM
+  agencies, with a reply or a 15-minute call as the goal. Prices are quoted per
+  order and appear nowhere in the config, skills or copy. The sender identity is
+  a placeholder. The ICP is teams of 5–100 people, with founders, CEOs, chief
+  revenue officers, heads of sales and RevOps leads as the buyers. Sending
+  stays approval-only, at most 20 a day, with a 3% bounce-rate cut-off, London
+  quiet hours and LinkedIn automation off.
+- **`skills/product_knowledge.md` and `skills/competitive_intel.md`** are
+  written for SourceContacts and tracked in git (removed from `.gitignore`).
+  Alternatives are described by type, not by name.
+- **Docs.** README.md and CLAUDE.md carry the SourceContacts Outbound name, the
+  upstream credit and a SourceContacts setup note: the agent runs from the UK,
+  UK GDPR and PECR apply to its B2B outreach, and counsel signs off before any
+  live sending.
 
 ## [Unreleased]
 

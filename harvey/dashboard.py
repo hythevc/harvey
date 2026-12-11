@@ -22,6 +22,7 @@ from fastapi.responses import (
 logger = logging.getLogger("harvey.dashboard")
 
 from harvey.paths import PROJECT_ROOT  # noqa: E402
+from harvey.config import sender_is_placeholder  # noqa: E402
 DB_PATH = PROJECT_ROOT / "data" / "harvey.db"
 ENV_FILE = PROJECT_ROOT / ".env"
 CONFIG_FILE = PROJECT_ROOT / "harvey.yaml"
@@ -40,7 +41,7 @@ def _resolve_config_file() -> Path:
     except ConfigFileNotFoundError:
         return CONFIG_FILE
 
-app = FastAPI(title="Harvey Dashboard")
+app = FastAPI(title="SourceContacts Outbound dashboard")
 
 # Harvey process tracking
 _harvey_process: subprocess.Popen | None = None
@@ -186,16 +187,23 @@ async def get_setup_status():
         try:
             with open(config_path) as f:
                 cfg = yaml.safe_load(f)
-            company = cfg.get("persona", {}).get("company", "")
-            product = cfg.get("product", {}).get("name", "")
-            config_valid = company not in ("Your Company", "") and product not in ("Your Product", "")
+            persona = cfg.get("persona") or {}
+            company = persona.get("company", "")
+            product = (cfg.get("product") or {}).get("name", "")
+            # The tracked harvey.yaml ships with the product filled in, so the
+            # placeholder sender is what still marks it unconfigured.
+            config_valid = (company not in ("Your Company", "")
+                            and not sender_is_placeholder(persona)
+                            and product not in ("Your Product", ""))
         except Exception:
             pass
     checks.append({
-        "id": "config", "label": f"Harvey configured ({config_path.name})",
+        "id": "config", "label": f"Agent configured ({config_path.name})",
         "done": config_valid,
         "required": True,
-        "help": "Train Harvey on your product. Use the trainer or set up manually through Claude.",
+        "help": ("Fill in the sender identity (persona.name, persona.email, persona.role) "
+                 "with a real person and a mailbox on your sending domain, and check the "
+                 "product details. Use the trainer or set up manually through Claude."),
     })
 
     # 6. Product trained
@@ -444,7 +452,7 @@ async def start_harvey():
     global _harvey_process, _harvey_started_at
 
     if _check_harvey_pid():
-        return {"success": False, "message": "Harvey is already running."}
+        return {"success": False, "message": "The agent is already running."}
 
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
@@ -463,8 +471,8 @@ async def start_harvey():
             # Child holds its own copies of the fds; don't leak ours.
             log_handle.close()
     except Exception as e:
-        logger.warning("Failed to start Harvey: %s", e)
-        return {"success": False, "message": f"Failed to start Harvey: {e}"}
+        logger.warning("Failed to start the agent: %s", e)
+        return {"success": False, "message": f"Failed to start the agent: {e}"}
     _harvey_started_at = datetime.now()
 
     # Write PID file
@@ -483,7 +491,7 @@ async def stop_harvey():
 
     pid = _check_harvey_pid()
     if not pid:
-        return {"success": False, "message": "Harvey is not running."}
+        return {"success": False, "message": "The agent is not running."}
 
     try:
         os.kill(pid, signal.SIGTERM)
@@ -1066,7 +1074,7 @@ async def get_today():
                        if c.get("required") and not c.get("done")]
             items.append({
                 "key": "setup", "tone": "warn",
-                "title": "Finish setting Harvey up",
+                "title": "Finish setting up the agent",
                 "detail": ", ".join(missing[:3]) or "Some required steps are incomplete.",
                 "action": "Open setup", "tab": "settings",
             })
@@ -1077,7 +1085,7 @@ async def get_today():
                 "title": (f"{len(proposed)} signal waiting for your confirmation"
                           if len(proposed) == 1
                           else f"{len(proposed)} signals waiting for your confirmation"),
-                "detail": ("Harvey won't collect anything you haven't approved. "
+                "detail": ("The agent won't collect anything you haven't approved. "
                            "Confirm which signals define a good prospect for you."),
                 "action": "Review signals", "tab": "signals",
             })
@@ -1123,7 +1131,7 @@ async def get_today():
                 "key": "replies", "tone": "good",
                 "title": (f"{open_convos} live conversation" if open_convos == 1
                           else f"{open_convos} live conversations"),
-                "detail": "People replied. Check how Harvey is handling them.",
+                "detail": "People replied. Check how the agent is handling them.",
                 "action": "Read conversations", "tab": "conversations",
             })
 
@@ -1142,7 +1150,7 @@ async def get_today():
 CATEGORY_META = {
     "discovery": {
         "label": "Discovery — who exists",
-        "blurb": "How Harvey finds businesses at all, and how visible they are. "
+        "blurb": "How the agent finds businesses at all, and how visible they are. "
                  "This is the only stage that costs money.",
     },
     "profile": {
@@ -1337,6 +1345,6 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
     """Start the dashboard server."""
     import uvicorn
 
-    print(f"\n  Harvey Dashboard running at http://{host}:{port}")
+    print(f"\n  SourceContacts Outbound dashboard running at http://{host}:{port}")
     print("  Press Ctrl+C to stop.\n")
     uvicorn.run(app, host=host, port=port, log_level="warning")
