@@ -45,9 +45,9 @@ def test_the_right_username_and_password_get_in(client, password):
 
 
 def test_the_username_can_be_changed(client, password, monkeypatch):
-    monkeypatch.setenv("DASHBOARD_USERNAME", "jaime")
+    monkeypatch.setenv("DASHBOARD_USERNAME", "testuser")
     assert client.get("/", headers=_basic("admin", password)).status_code == 401
-    assert client.get("/", headers=_basic("jaime", password)).status_code == 200
+    assert client.get("/", headers=_basic("testuser", password)).status_code == 200
 
 
 @pytest.mark.parametrize(
