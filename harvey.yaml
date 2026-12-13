@@ -1,59 +1,94 @@
 persona:
-  name: "Harvey"
-  company: "Your Company"
-  role: "Business Development"
-  email: "harvey@yourcompany.com"
-  linkedin: "linkedin.com/in/harvey-yourcompany"
-  tone: "professional, consultative, confident"
+  # The sender identity is a placeholder: fill in a real person who sends from
+  # SourceContacts' dedicated sending domain before the agent drafts anything.
+  name: "Your Name"
+  company: "SourceContacts"
+  role: "Your role at SourceContacts"
+  email: "you@your-sending-domain.example"
+  linkedin: ""
+  tone: "plain, direct and factual; British English; no hype"
 
 product:
-  name: "Your Product"
-  description: "Describe what your product does and who it's for"
-  pricing: "Starting at $X/mo"
+  name: "SourceContacts packs"
+  description: >-
+    Researched packs of named buyer contacts for the accounts a team already
+    wants to sell to: for each account, the people whose job titles match the
+    role they sell to, with job title, LinkedIn profile URL, work email on the
+    company's own domain with its status, and the source of each contact. A
+    person checks every pack before delivery. Outbound and GTM agencies can buy
+    the same contacts and sources as a white-label pack to resell under their
+    own brand. SourceContacts is run from the United Kingdom. It does not sell
+    raw contact lists or consumer data, and it does not supply lists for bulk
+    unsolicited email.
+  pricing: "Quoted per order. Never state a price or a range in outreach."
   key_benefits:
-    - "Benefit 1"
-    - "Benefit 2"
-    - "Benefit 3"
+    - "Named buyer contacts at the accounts you choose, for teams without a GTM engineer to research them"
+    - "Work email on the company's own domain, with its status: valid, catch-all, unknown or not found"
+    - "The source of each contact and the date its email was checked"
+    - "A person checks every row before delivery; if an email cannot be found, the row says so instead of guessing"
+    - "For agencies: the same contacts and sources as a white-label pack, to resell under your own brand"
   objection_responses:
-    "too expensive": "I understand budget is important. Most of our clients see ROI within 30 days..."
-    "already have a solution": "That makes sense. Curious — what's the one thing you wish it did better?"
-    "not interested": "No worries at all. Mind if I ask what your current approach looks like?"
+    "price": "Prices are quoted per order. If you tell me roughly how many accounts you have in mind and the role you sell to, I can get you a quote."
+    "expensive": "A self-serve contact database costs less per contact. A pack is for accounts you have already chosen, where each contact has a source and has been checked by a person. Is there a list where that would help?"
+    "already use": "That makes sense for volume. A pack is for a named list of accounts where you want a person to have checked each contact. Do you have a list like that coming up?"
+    "in-house": "Then you may not need a pack. They are for teams with no one to research accounts. If that changes, I can help."
+    "where does the data": "Each row carries the source of the contact and the date its email was checked, and a person reviews every row before delivery."
+    "not interested": "Understood. I will not follow up. Thanks for letting me know."
   offer:
-    primary: ""                    # Main offer (e.g., "Monthly subscription starting at $99/mo")
-    entry: ""                      # Low-commitment entry (e.g., "14-day free trial", "Free audit")
-    goal: "book_call"              # Goal of outreach: book_call, start_trial, get_reply
-    booking_method: "calendar_link" # calendar_link, suggest_times, ask_preference
-    booking_url: ""                # Calendar link URL (if using calendar_link method)
-    meeting_duration: "15 minutes" # How long the call is
-    meeting_owner: ""              # Who takes the meeting (name or role)
+    primary: "Researched pack: named accounts with buyer contacts, researched and checked by a person. For agencies: a white-label pack of the same contacts and sources, without account research, to resell under their own brand."
+    entry: ""
+    goal: "book_call"                 # a reply, or a 15-minute call
+    booking_method: "ask_preference"
+    booking_url: ""
+    meeting_duration: "15 minutes"
+    meeting_owner: ""                 # fill in: who at SourceContacts takes the call
 
 icp:
   industries:
-    - "SaaS"
-    - "Marketing Agency"
-  company_size: "10-200 employees"
+    - "B2B software"
+    - "B2B services"
+    - "Outbound agency"
+    - "Lead generation agency"
+    - "GTM agency"
+  company_size: "5-100 employees"
+  # A contact is kept when one of these appears anywhere in their job title,
+  # ignoring case. The bare abbreviation "CRO" is left out because it would
+  # also match titles such as "Cross-Border Sales" and "Microsoft Partner
+  # Manager"; "Chief Revenue Officer" covers the role.
   titles:
-    - "VP Marketing"
+    - "Founder"
+    - "CEO"
+    - "Managing Director"
+    - "Chief Revenue Officer"
+    - "Head of Sales"
+    - "Sales Director"
+    - "VP Sales"
+    - "VP of Sales"
     - "Head of Growth"
-    - "CMO"
-    - "Director of Marketing"
+    - "Revenue Operations"
+    - "RevOps"
   geography:
-    - "United States"
-  # Roles that signal a company is in-market RIGHT NOW (a company hiring a
-  # "Head of Growth" is shopping for growth tooling). Used for careers-page
-  # scanning and job-board discovery. Empty = fall back to titles above.
-  hiring_signals: []
+    - "United Kingdom"
+    - "Ireland"
+    - "European Union"
+  # A company hiring for these roles is building outbound without a GTM
+  # engineer in place.
+  hiring_signals:
+    - "GTM Engineer"
+    - "Sales Development Representative"
+    - "Business Development Representative"
+    - "Head of Sales"
 
 channels:
   email:
     enabled: true
     provider: "gmail"          # gmail (recommended) | microsoft | smtp | instantly
-    max_daily_sends: 50
+    max_daily_sends: 20
     require_approval: true      # native providers: emails wait in the Outbox
     send_to_risky: false        # also send to catch-all domains (off = safest)
-    max_bounce_rate: 0.05       # pause all sending if bounces exceed this
+    max_bounce_rate: 0.03       # pause all sending if bounces exceed this
   linkedin:
-    enabled: true
+    enabled: false
     max_daily_connections: 20
     max_daily_messages: 10
 
@@ -61,9 +96,9 @@ usage:
   max_daily_claude_percent: 80
   heartbeat_interval_minutes: 15
   quiet_hours:
-    start: "22:00"
-    end: "07:00"
-    timezone: "America/New_York"
+    start: "19:00"
+    end: "08:00"
+    timezone: "Europe/London"
 
 # Optional: check each new recipient with Precleared (precleared.dev) before
 # the first cold email: may cold marketing email go to this address under UK
@@ -74,5 +109,5 @@ usage:
 compliance:
   precleared:
     enabled: false
-    sender_country: ""          # GB or US: where your business is based
+    sender_country: "GB"        # GB or US: where your business is based
     address_source: "unknown"   # published | bought | scraped | given | unknown

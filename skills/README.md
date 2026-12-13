@@ -1,10 +1,10 @@
 # Skills
 
-Skills are editable Markdown files that give Harvey foundational sales knowledge. Each agent loads the skills it needs before making decisions.
+Skills are editable Markdown files that give the agent foundational sales knowledge. Each agent loads the skills it needs before making decisions.
 
 ## How Skills Work
 
-When an agent runs, it calls `brain.load_skills_for_agent("agent_name")` which concatenates the relevant skill files and injects them into the prompt. This means you can change Harvey's behavior by editing these files — no code changes needed.
+When an agent runs, it calls `brain.load_skills_for_agent("agent_name")` which concatenates the relevant skill files and injects them into the prompt. This means you can change the agent's behaviour by editing these files — no code changes needed.
 
 ## Skill → Agent Mapping
 
@@ -34,12 +34,14 @@ When an agent runs, it calls `brain.load_skills_for_agent("agent_name")` which c
 - **`objection_handling.md`** — LAARC framework, 4 objection categories with responses
 - **`linkedin_outreach.md`** — Connection sequences, messaging templates, rate limits
 
-## Auto-Generated Skills
+## Product Skills
 
-These are created by `harvey train <url>` and are specific to your product:
+`harvey train <url>` generates these for a product. In this fork they are written
+by hand for SourceContacts and tracked in git; running `harvey train` can
+overwrite them.
 
-- **`product_knowledge.md`** — Features, benefits, pricing, use cases, pain points, buying triggers
-- **`competitive_intel.md`** — Battle cards for each competitor, differentiation angles, migration paths
+- **`product_knowledge.md`** — What SourceContacts sells, what is in a pack, how pricing is handled, who it is for, disqualifiers
+- **`competitive_intel.md`** — Alternatives described by type (self-serve contact databases, in-house research), with responses
 
 ## Adding or Editing Skills
 

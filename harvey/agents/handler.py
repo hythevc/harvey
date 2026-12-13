@@ -594,7 +594,7 @@ Respond with ONLY the category label, nothing else."""
         """Generate an appropriate response based on intent."""
         # Build conversation history for context
         history = "\n".join(
-            f"{'Harvey' if m.sender == 'harvey' else prospect.full_name()}: {m.content}"
+            f"{self.config.persona.name if m.sender == 'harvey' else prospect.full_name()}: {m.content}"
             for m in convo.thread[-6:]  # Last 6 messages for context
         )
 

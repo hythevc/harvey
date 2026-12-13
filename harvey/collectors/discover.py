@@ -84,6 +84,10 @@ def normalize_domain(url_or_domain: str) -> str:
     if "://" not in raw:
         raw = "http://" + raw
     host = (urlparse(raw).hostname or "").strip(".")
+    # Website values are free text (anyone can edit an OpenStreetMap tag), and
+    # urlparse keeps spaces and punctuation in the hostname.
+    if not all(ch.isalnum() or ch in "-." for ch in host):
+        return ""
     return host[4:] if host.startswith("www.") else host
 
 
@@ -268,7 +272,7 @@ class DataForSEOListings(DiscoveryProvider):
     free_tier = "$1 signup credit; $50 minimum deposit to go live"
     signup_url = "https://app.dataforseo.com/api-access"
     env_keys = ("dataforseo_login", "dataforseo_password")
-    caveat = "No email addresses — Harvey resolves those in a later stage."
+    caveat = "No email addresses — the agent resolves those in a later stage."
 
     TASK_COST = 0.012
     ITEM_COST = 0.00036

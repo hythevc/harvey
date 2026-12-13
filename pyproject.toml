@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "harvey"
 version = "0.3.0"
-description = "Autonomous AI sales agent. Always Be Closing."
+description = "SourceContacts Outbound, an autonomous AI sales agent based on Harvey."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -32,6 +32,7 @@ dependencies = [
     "pytz>=2024.1",
     "fastapi>=0.115,<1",
     "uvicorn>=0.34,<1",
+    "mcp>=1.30.0,<2",
 ]
 
 [project.optional-dependencies]
@@ -41,12 +42,14 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ethanplusai/harvey"
-Issues = "https://github.com/ethanplusai/harvey/issues"
-Changelog = "https://github.com/ethanplusai/harvey/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/hythevc/harvey"
+Issues = "https://github.com/hythevc/harvey/issues"
+Changelog = "https://github.com/hythevc/harvey/blob/main/CHANGELOG.md"
+Upstream = "https://github.com/ethanplusai/harvey"
 
 [project.scripts]
 harvey = "harvey.cli:main"
+sourcecontacts = "harvey.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["harvey*"]

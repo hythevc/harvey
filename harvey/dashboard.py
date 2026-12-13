@@ -1,19 +1,21 @@
 """Harvey Dashboard — local web UI to set up, control, and monitor Harvey."""
 
 import asyncio
+import base64
 import json
 import logging
 import os
-import signal
+import secrets
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import aiosqlite
 import yaml
-from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import (
     HTMLResponse, JSONResponse, PlainTextResponse, Response,
@@ -21,12 +23,17 @@ from fastapi.responses import (
 
 logger = logging.getLogger("harvey.dashboard")
 
+from harvey import agent_lock  # noqa: E402
 from harvey.paths import PROJECT_ROOT  # noqa: E402
+from harvey.config import sender_is_placeholder  # noqa: E402
 DB_PATH = PROJECT_ROOT / "data" / "harvey.db"
 ENV_FILE = PROJECT_ROOT / ".env"
 CONFIG_FILE = PROJECT_ROOT / "harvey.yaml"
-PID_FILE = PROJECT_ROOT / "data" / "harvey.pid"
 LOG_FILE = PROJECT_ROOT / "data" / "harvey.log"
+# How long Stop waits for the agent to finish its current work before it
+# ends an agent the dashboard started.
+STOP_WAIT_SECONDS = 5
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _resolve_config_file() -> Path:
@@ -40,7 +47,73 @@ def _resolve_config_file() -> Path:
     except ConfigFileNotFoundError:
         return CONFIG_FILE
 
-app = FastAPI(title="Harvey Dashboard")
+app = FastAPI(title="SourceContacts Outbound dashboard")
+
+
+def _dashboard_password() -> str:
+    return os.environ.get("DASHBOARD_PASSWORD", "")
+
+
+def _basic_auth_matches(header: str, password: str) -> bool:
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "basic":
+        return False
+    try:
+        decoded = base64.b64decode(value.strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return False
+    username, sep, given = decoded.partition(":")
+    if not sep:
+        return False
+    expected_username = os.environ.get("DASHBOARD_USERNAME", "admin")
+    # Both comparisons always run so the response time does not show which failed.
+    username_ok = secrets.compare_digest(username.encode(), expected_username.encode())
+    password_ok = secrets.compare_digest(given.encode(), password.encode())
+    return username_ok and password_ok
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    password = _dashboard_password()
+    if password and not _basic_auth_matches(request.headers.get("authorization", ""), password):
+        return PlainTextResponse(
+            "Sign in to the SourceContacts dashboard.",
+            status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="SourceContacts", charset="UTF-8"'},
+        )
+    return await call_next(request)
+
+
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _is_cross_site(request: Request) -> bool:
+    # Browsers attach cached Basic credentials to a form another site submits here.
+    # Both headers are set by the browser and cannot be forged by a page. Origin is
+    # the fallback for browsers that do not send Sec-Fetch-Site.
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site != "same-origin"
+    origin = request.headers.get("origin")
+    return origin is not None and urlsplit(origin).netloc != request.headers.get("host", "")
+
+
+@app.middleware("http")
+async def refuse_cross_site_writes(request: Request, call_next):
+    if request.method in UNSAFE_METHODS and _is_cross_site(request):
+        return PlainTextResponse("Cross-site requests are refused.", status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def refuse_framing(request: Request, call_next):
+    # A page that frames the dashboard could trick a click on Approve, and that click
+    # is same-origin, so refuse_cross_site_writes would let it through.
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    return response
+
 
 # Harvey process tracking
 _harvey_process: subprocess.Popen | None = None
@@ -81,7 +154,9 @@ def _read_env_file() -> dict[str, str]:
     """Read .env file and return as dict."""
     env_vars = {}
     if ENV_FILE.exists():
-        for line in ENV_FILE.read_text().splitlines():
+        # str.splitlines() also splits on \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029,
+        # which python-dotenv does not treat as line ends.
+        for line in ENV_FILE.read_text(encoding="utf-8").split("\n"):
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
@@ -94,23 +169,32 @@ def _write_env_file(updates: dict[str, str]):
     existing = _read_env_file()
     existing.update(updates)
     lines = [f"{k}={v}" for k, v in existing.items()]
-    ENV_FILE.write_text("\n".join(lines) + "\n")
-    load_dotenv(str(ENV_FILE), override=True)
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.environ.update(updates)
 
 
 def _check_harvey_pid() -> int | None:
-    """Check if there's a running Harvey process from a PID file."""
-    global _harvey_process, _harvey_started_at
+    """The PID of the running heartbeat, or None when none runs. A heartbeat
+    started anywhere (this dashboard, a terminal, a container on the same
+    data folder) holds agent_lock.LOCK_FILE; 0 means one runs whose PID is not
+    known yet."""
     if _harvey_process and _harvey_process.poll() is None:
         return _harvey_process.pid
-    if PID_FILE.exists():
-        try:
-            pid = int(PID_FILE.read_text().strip())
-            os.kill(pid, 0)  # Check if process exists
-            return pid
-        except (ValueError, ProcessLookupError, PermissionError):
-            PID_FILE.unlink(missing_ok=True)
-    return None
+    return agent_lock.holder()
+
+
+def _own_process_running() -> bool:
+    return _harvey_process is not None and _harvey_process.poll() is None
+
+
+async def _wait_until_stopped() -> bool:
+    """Wait up to STOP_WAIT_SECONDS for the heartbeat to end."""
+    deadline = time.monotonic() + STOP_WAIT_SECONDS
+    while _check_harvey_pid() is not None:
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.25)
+    return True
 
 
 # ── Setup Status ──
@@ -184,18 +268,25 @@ async def get_setup_status():
     config_path = _resolve_config_file()
     if config_path.exists():
         try:
-            with open(config_path) as f:
+            with open(config_path, encoding="utf-8") as f:
                 cfg = yaml.safe_load(f)
-            company = cfg.get("persona", {}).get("company", "")
-            product = cfg.get("product", {}).get("name", "")
-            config_valid = company not in ("Your Company", "") and product not in ("Your Product", "")
+            persona = cfg.get("persona") or {}
+            company = persona.get("company", "")
+            product = (cfg.get("product") or {}).get("name", "")
+            # The tracked harvey.yaml ships with the product filled in, so the
+            # placeholder sender is what still marks it unconfigured.
+            config_valid = (company not in ("Your Company", "")
+                            and not sender_is_placeholder(persona)
+                            and product not in ("Your Product", ""))
         except Exception:
             pass
     checks.append({
-        "id": "config", "label": f"Harvey configured ({config_path.name})",
+        "id": "config", "label": f"Agent configured ({config_path.name})",
         "done": config_valid,
         "required": True,
-        "help": "Train Harvey on your product. Use the trainer or set up manually through Claude.",
+        "help": ("Fill in the sender identity (persona.name, persona.email, persona.role) "
+                 "with a real person and a mailbox on your sending domain, and check the "
+                 "product details. Use the trainer or set up manually through Claude."),
     })
 
     # 6. Product trained
@@ -244,7 +335,7 @@ async def get_setup_status():
 def _current_provider() -> str:
     """Read channels.email.provider from the active config (best-effort)."""
     try:
-        with open(_resolve_config_file()) as f:
+        with open(_resolve_config_file(), encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         return ((cfg.get("channels") or {}).get("email") or {}).get("provider", "instantly")
     except Exception:
@@ -315,8 +406,12 @@ async def save_env_settings(request: Request):
                      "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
                      "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY"]:
             if key in data and data[key] is not None:
-                # Strip newlines so a crafted value can't inject extra .env entries
-                updates[key] = str(data[key]).replace("\n", " ").replace("\r", " ").strip()
+                value = str(data[key]).strip()
+                # A line break or other control character would let a value add its own .env entry.
+                if not value.isprintable():
+                    return {"success": False,
+                            "message": f"{key} contains a line break or control character."}
+                updates[key] = value
         if updates:
             try:
                 _write_env_file(updates)
@@ -434,7 +529,9 @@ async def get_feedback(entity_type: str, entity_id: str):
 async def get_harvey_status():
     """Check if Harvey is currently running."""
     pid = _check_harvey_pid()
-    started = _harvey_started_at.isoformat() if _harvey_started_at else None
+    # Known only for an agent this dashboard started.
+    started = (_harvey_started_at.isoformat()
+               if _harvey_started_at and _own_process_running() else None)
     return {"running": pid is not None, "pid": pid, "started_at": started}
 
 
@@ -443,18 +540,35 @@ async def start_harvey():
     """Start Harvey's heartbeat loop as a subprocess."""
     global _harvey_process, _harvey_started_at
 
-    if _check_harvey_pid():
-        return {"success": False, "message": "Harvey is already running."}
+    if _check_harvey_pid() is not None:
+        return {"success": False, "message": "The agent is already running."}
+
+    # The agent gets no terminal, so while setup is unfinished `harvey run`
+    # would exit at once instead of opening the setup wizard. It runs in
+    # PROJECT_ROOT, so it reads that folder's config, whatever folder the
+    # dashboard was started from.
+    from harvey.config import project_config_file
+    from harvey.main import setup_problems
+    missing = setup_problems(project_config_file())
+    if missing:
+        return {
+            "success": False,
+            "missing": missing,
+            "message": "The agent was not started because setup is not finished. "
+                       + " ".join(missing)
+                       + " Run 'harvey setup' in a terminal, then start the agent again.",
+        }
 
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
 
     try:
-        log_handle = open(LOG_FILE, "a")
+        log_handle = open(LOG_FILE, "a", encoding="utf-8")
         try:
             _harvey_process = subprocess.Popen(
-                [sys.executable, "-m", "harvey"],
+                [sys.executable, "-m", "harvey", "run"],
                 cwd=str(PROJECT_ROOT),
+                stdin=subprocess.DEVNULL,
                 stdout=log_handle,
                 stderr=log_handle,
                 start_new_session=True,
@@ -463,50 +577,38 @@ async def start_harvey():
             # Child holds its own copies of the fds; don't leak ours.
             log_handle.close()
     except Exception as e:
-        logger.warning("Failed to start Harvey: %s", e)
-        return {"success": False, "message": f"Failed to start Harvey: {e}"}
+        logger.warning("Failed to start the agent: %s", e)
+        return {"success": False, "message": f"Failed to start the agent: {e}"}
     _harvey_started_at = datetime.now()
-
-    # Write PID file
-    try:
-        PID_FILE.write_text(str(_harvey_process.pid))
-    except OSError as e:
-        logger.warning("Could not write PID file: %s", e)
-
     return {"success": True, "pid": _harvey_process.pid}
 
 
 @app.post("/api/harvey/stop")
 async def stop_harvey():
-    """Stop the Harvey subprocess."""
+    """Ask the running heartbeat to finish its current work and stop. An
+    agent this dashboard started that is still running after
+    STOP_WAIT_SECONDS is ended."""
     global _harvey_process, _harvey_started_at
 
-    pid = _check_harvey_pid()
-    if not pid:
-        return {"success": False, "message": "Harvey is not running."}
+    if _check_harvey_pid() is None:
+        return {"success": False, "message": "The agent is not running."}
 
-    try:
-        os.kill(pid, signal.SIGTERM)
-        # Wait briefly for graceful shutdown
-        for _ in range(10):
-            try:
-                os.kill(pid, 0)
-                await asyncio.sleep(0.5)
-            except ProcessLookupError:
-                break
-        else:
-            # Force kill if still running
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-    except (ProcessLookupError, PermissionError):
-        pass
+    # A file, not a signal: on Windows os.kill() ends the process at once,
+    # and the agent may have been started outside this dashboard.
+    agent_lock.STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    agent_lock.STOP_FILE.touch()
+    if not await _wait_until_stopped():
+        if not _own_process_running():
+            return {
+                "success": False,
+                "message": "The agent was asked to stop. It stops when it has "
+                           "finished its current work.",
+            }
+        _harvey_process.kill()
+        await _wait_until_stopped()
 
     _harvey_process = None
     _harvey_started_at = None
-    PID_FILE.unlink(missing_ok=True)
-
     return {"success": True}
 
 
@@ -1066,7 +1168,7 @@ async def get_today():
                        if c.get("required") and not c.get("done")]
             items.append({
                 "key": "setup", "tone": "warn",
-                "title": "Finish setting Harvey up",
+                "title": "Finish setting up the agent",
                 "detail": ", ".join(missing[:3]) or "Some required steps are incomplete.",
                 "action": "Open setup", "tab": "settings",
             })
@@ -1077,7 +1179,7 @@ async def get_today():
                 "title": (f"{len(proposed)} signal waiting for your confirmation"
                           if len(proposed) == 1
                           else f"{len(proposed)} signals waiting for your confirmation"),
-                "detail": ("Harvey won't collect anything you haven't approved. "
+                "detail": ("The agent won't collect anything you haven't approved. "
                            "Confirm which signals define a good prospect for you."),
                 "action": "Review signals", "tab": "signals",
             })
@@ -1123,7 +1225,7 @@ async def get_today():
                 "key": "replies", "tone": "good",
                 "title": (f"{open_convos} live conversation" if open_convos == 1
                           else f"{open_convos} live conversations"),
-                "detail": "People replied. Check how Harvey is handling them.",
+                "detail": "People replied. Check how the agent is handling them.",
                 "action": "Read conversations", "tab": "conversations",
             })
 
@@ -1142,7 +1244,7 @@ async def get_today():
 CATEGORY_META = {
     "discovery": {
         "label": "Discovery — who exists",
-        "blurb": "How Harvey finds businesses at all, and how visible they are. "
+        "blurb": "How the agent finds businesses at all, and how visible they are. "
                  "This is the only stage that costs money.",
     },
     "profile": {
@@ -1337,6 +1439,15 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
     """Start the dashboard server."""
     import uvicorn
 
-    print(f"\n  Harvey Dashboard running at http://{host}:{port}")
+    # The dashboard can read and change API keys and send email, so it is
+    # never reachable from another machine without a password.
+    if host not in LOOPBACK_HOSTS and not _dashboard_password():
+        print(
+            f"\n  Set DASHBOARD_PASSWORD before starting the dashboard on {host}.\n"
+            "  Without it anyone who can reach this address can use the dashboard.\n"
+        )
+        sys.exit(2)
+
+    print(f"\n  SourceContacts Outbound dashboard running at http://{host}:{port}")
     print("  Press Ctrl+C to stop.\n")
     uvicorn.run(app, host=host, port=port, log_level="warning")

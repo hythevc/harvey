@@ -6,8 +6,8 @@ Native flow:
      one outbox row per (prospect, step) with a scheduled send_at.
      Rows start as pending_review (copilot) or approved (autopilot).
   2. Each heartbeat DRAINS due approved rows: kill-switch check, stop-on-
-     reply check, deterministic pre-send gate, then provider.send_email
-     with jittered pacing and the daily cap.
+     reply check, deterministic pre-send gate, then an atomic claim of the
+     row and provider.send_email, with jittered pacing and the daily cap.
 """
 
 import asyncio
@@ -20,7 +20,9 @@ from harvey.brain import Brain
 from harvey.config import HarveyConfig, EnvConfig
 from harvey.gate import pre_send_check
 from harvey.integrations.instantly import InstantlyClient
-from harvey.integrations.mail_provider import NATIVE_PROVIDERS, get_mail_provider
+from harvey.integrations.mail_provider import (
+    NATIVE_PROVIDERS, SendResult, get_mail_provider,
+)
 from harvey.integrations.precleared import PreclearedClient
 from harvey.state import StateManager
 
@@ -525,11 +527,22 @@ class Sender:
                     continue
                 receipt_id = clearance.receipt_id
 
-            result = await self.provider.send_email(
-                item["to_email"], item["subject"], item["body"],
-                thread_ref=item.get("thread_ref", ""),
-                in_reply_to=item.get("in_reply_to", ""),
-            )
+            # Rejected, cancelled or taken by another sender since it was read.
+            if not await self.state.claim_outbox_item(item["id"]):
+                continue
+            try:
+                result = await self.provider.send_email(
+                    item["to_email"], item["subject"], item["body"],
+                    thread_ref=item.get("thread_ref", ""),
+                    in_reply_to=item.get("in_reply_to", ""),
+                )
+            except Exception as e:
+                # The claimed item must not stay at 'sending', where no list
+                # shows it. Whether the email left is unknown, so it is not
+                # retried.
+                logger.error(f"Sender: sending to {item['to_email']} raised: {e}",
+                             exc_info=True)
+                result = SendResult(ok=False, error=f"{type(e).__name__}: {e}")
             if not result.ok:
                 await self.state.update_outbox_item(
                     item["id"], status="failed", error=result.error[:300]

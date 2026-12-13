@@ -1,19 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Harvey — Command Deck</title>
+<title>SourceContacts — Outbound</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 
 <header>
   <div class="brand">
-    <div class="mark">H</div>
     <div>
-      <h1>Harvey</h1>
-      <div class="tagline">Always Be Closing</div>
+      <h1>SourceContacts</h1>
+      <div class="tagline">Outbound agent</div>
     </div>
   </div>
   <div class="header-controls">
@@ -49,7 +48,7 @@
 <div id="today" class="section active">
   <div class="section-head">
     <h2>Today</h2>
-    <p>Anything waiting on you, then everything Harvey has built so far.</p>
+    <p>Anything waiting on you, then everything the agent has built so far.</p>
   </div>
   <div class="today-grid">
     <div class="today-main">
@@ -78,7 +77,7 @@
 <div id="signals" class="section">
   <div class="section-head">
     <h2>Signals</h2>
-    <p>Harvey proposes what it knows how to look for. You decide what actually
+    <p>The agent proposes what it knows how to look for. You decide what actually
        defines a good prospect &mdash; nothing is collected until you confirm it.</p>
   </div>
   <div id="signals-summary"></div>
@@ -137,14 +136,14 @@
 
 <!-- Companies -->
 <div id="companies" class="section">
-  <div class="section-head"><h2>Companies</h2><p>Organizations Harvey has researched. Click a row to see its contacts.</p></div>
+  <div class="section-head"><h2>Companies</h2><p>Organisations the agent has researched. Click a row to see its contacts.</p></div>
   <div id="companies-list"></div>
 </div>
 
 <!-- Contacts -->
 <div id="prospects" class="section">
   <div class="section-head" style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px">
-    <div><h2>Contacts</h2><p>People Harvey has found and verified.</p></div>
+    <div><h2>Contacts</h2><p>People the agent has found and verified.</p></div>
     <div style="display:flex;gap:8px;flex-shrink:0">
       <a class="btn btn-secondary btn-sm" href="/api/export/prospects.csv" download>Export deliverable CSV</a>
       <a class="btn btn-secondary btn-sm" href="/api/export/prospects.csv?all=true" download>Export all</a>
@@ -155,7 +154,7 @@
 
 <!-- Campaigns -->
 <div id="campaigns" class="section">
-  <div class="section-head"><h2>Campaigns</h2><p>Email sequences Harvey has written and deployed.</p></div>
+  <div class="section-head"><h2>Campaigns</h2><p>Email sequences the agent has written and deployed.</p></div>
   <div id="campaigns-list"></div>
 </div>
 
@@ -176,13 +175,13 @@
 
 <!-- Conversations -->
 <div id="conversations" class="section">
-  <div class="section-head"><h2>Conversations</h2><p>Every reply, and how Harvey handled it.</p></div>
+  <div class="section-head"><h2>Conversations</h2><p>Every reply, and how the agent handled it.</p></div>
   <div id="conversations-list"></div>
 </div>
 
 <!-- Activity -->
 <div id="activity" class="section">
-  <div class="section-head"><h2>Activity</h2><p>A running log of every action Harvey's agents have taken.</p></div>
+  <div class="section-head"><h2>Activity</h2><p>A running log of every action the agents have taken.</p></div>
   <div id="activity-list"></div>
 </div>
 
@@ -200,7 +199,7 @@
   <div class="section-head"><h2>Settings</h2><p>Credentials are stored locally in <span style="font-family:var(--mono);font-size:12px">.env</span> — never sent anywhere except the services themselves.</p></div>
   <div class="card">
     <h2>Email Provider</h2>
-    <p class="lede">How Harvey sends and reads replies. Active provider: <b id="active-provider">…</b> — change it by setting <span style="font-family:var(--mono);font-size:12px">channels.email.provider</span> in <span style="font-family:var(--mono);font-size:12px">harvey.yaml</span> to <span style="font-family:var(--mono);font-size:12px">gmail</span>, <span style="font-family:var(--mono);font-size:12px">smtp</span>, or <span style="font-family:var(--mono);font-size:12px">instantly</span>.</p>
+    <p class="lede">How the agent sends and reads replies. Active provider: <b id="active-provider">…</b> — change it by setting <span style="font-family:var(--mono);font-size:12px">channels.email.provider</span> in <span style="font-family:var(--mono);font-size:12px">harvey.yaml</span> to <span style="font-family:var(--mono);font-size:12px">gmail</span>, <span style="font-family:var(--mono);font-size:12px">smtp</span>, or <span style="font-family:var(--mono);font-size:12px">instantly</span>.</p>
 
     <div style="border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px">
       <div style="font-weight:650;margin-bottom:4px">Gmail / Google Workspace <span class="optional-tag">recommended</span> <span id="gmail-status" class="email-tag"></span></div>
@@ -260,7 +259,7 @@
 
   <div class="card">
     <h2>LinkedIn <span class="optional-tag">optional</span></h2>
-    <p class="lede">For automated LinkedIn prospecting. Harvey logs in and searches like a human.</p>
+    <p class="lede">For automated LinkedIn prospecting. The agent logs in and searches like a human.</p>
     <div class="form-group">
       <label class="form-label" for="linkedin-email">Email / Username</label>
       <input type="text" class="form-input" id="linkedin-email" placeholder="your@email.com" autocomplete="off">
@@ -289,7 +288,7 @@
 
 <!-- Controls -->
 <div id="controls" class="section">
-  <div class="section-head"><h2>Controls</h2><p>Start and stop Harvey's heartbeat loop, and watch what it's doing.</p></div>
+  <div class="section-head"><h2>Controls</h2><p>Start and stop the agent's heartbeat loop, and watch what it's doing.</p></div>
   <div class="control-panel">
     <div class="card">
       <h2>Agent</h2>
@@ -299,13 +298,13 @@
       </div>
       <div class="status-meta" id="control-meta"></div>
       <div class="btn-group">
-        <button class="btn btn-primary" id="btn-start" onclick="startHarvey()">Start Harvey</button>
-        <button class="btn btn-danger" id="btn-stop" onclick="stopHarvey()" style="display:none">Stop Harvey</button>
+        <button class="btn btn-primary" id="btn-start" onclick="startHarvey()">Start agent</button>
+        <button class="btn btn-danger" id="btn-stop" onclick="stopHarvey()" style="display:none">Stop agent</button>
       </div>
     </div>
     <div class="card">
       <h2>Recent Logs</h2>
-      <div class="log-viewer" id="log-viewer">No logs yet. Start Harvey to see activity.</div>
+      <div class="log-viewer" id="log-viewer">No logs yet. Start the agent to see activity.</div>
       <div class="btn-group">
         <button class="btn btn-secondary btn-sm" onclick="loadLogs()">Refresh Logs</button>
       </div>
@@ -315,35 +314,36 @@
 
 <!-- Help -->
 <div id="help" class="section">
-  <div class="section-head"><h2>Help</h2><p>What Harvey is, how it works, and how to fix the usual problems.</p></div>
+  <div class="section-head"><h2>Help</h2><p>What the agent is, how it works, and how to fix the usual problems.</p></div>
 
   <div class="help-section">
-    <h2>What is Harvey?</h2>
-    <p>Harvey is an autonomous AI sales agent. Once set up, Harvey runs on its own: finds people who match your ideal customer, writes personalized cold emails, sends them through your email platform, reads every reply, handles objections, and works toward booking a meeting. You review everything through this dashboard.</p>
-    <p>Harvey runs on your Claude Max subscription (or, if you opt in, your ChatGPT plan through Codex), so there are no extra AI costs. Everything stays on your machine in one folder.</p>
+    <h2>What is SourceContacts Outbound?</h2>
+    <p>SourceContacts Outbound is an autonomous AI sales agent configured to sell SourceContacts packs. Once set up, it runs on its own: finds people who match your ideal customer, writes personalised cold emails, sends them through your email platform, reads every reply, handles objections, and works toward a reply or a call. Every email waits for your approval in the Outbox.</p>
+    <p>It runs on your Claude Max subscription (or, if you opt in, your ChatGPT plan through Codex), so there are no extra AI costs. Everything stays on your machine in one folder.</p>
+    <p>Based on <a href="https://github.com/ethanplusai/harvey" target="_blank" rel="noopener">Harvey</a> (MIT) by Ethan Rogers.</p>
   </div>
 
   <div class="help-section">
     <h2>Getting Started</h2>
     <p>There are three things to do:</p>
-    <pre>1. Go to the Settings tab and enter your Instantly API key
-2. Train Harvey on your product (through Claude or the command line)
+    <pre>1. Go to the Settings tab and connect an email provider
+2. Fill in the sender identity (persona) in harvey.yaml; the product is already set up for SourceContacts
 3. Go to the Controls tab and click Start</pre>
-    <p>The Setup tab shows you exactly what's done and what still needs to happen.</p>
+    <p>The Today tab shows what is done and what still needs to happen.</p>
   </div>
 
   <div class="help-section">
     <h2>Where Everything Lives</h2>
-    <p>Everything Harvey needs is inside this one project folder. Nothing is stored elsewhere.</p>
+    <p>Everything the agent needs is inside this one project folder. Nothing is stored elsewhere.</p>
     <div class="table-card" style="padding:6px 4px">
     <table class="file-table">
       <tr><td>.env</td><td>Your API keys and credentials (never shared or committed)</td></tr>
-      <tr><td>harvey.yaml</td><td>Your product info, target customers, and behavior settings</td></tr>
-      <tr><td>skills/</td><td>Sales knowledge files. Edit these to change how Harvey writes and sells.</td></tr>
-      <tr><td>skills/product_knowledge.md</td><td>Everything Harvey knows about your product (auto-generated from training)</td></tr>
+      <tr><td>harvey.yaml</td><td>The sender identity, SourceContacts product info, target customers and behaviour settings</td></tr>
+      <tr><td>skills/</td><td>Sales knowledge files. Edit these to change how the agent writes and sells.</td></tr>
+      <tr><td>skills/product_knowledge.md</td><td>Everything the agent knows about SourceContacts packs</td></tr>
       <tr><td>prompts/</td><td>Prompt templates for each agent. Advanced customization.</td></tr>
       <tr><td>data/harvey.db</td><td>Database with all prospects, campaigns, and conversations</td></tr>
-      <tr><td>data/harvey.log</td><td>Log file showing what Harvey is doing</td></tr>
+      <tr><td>data/harvey.log</td><td>Log file showing what the agent is doing</td></tr>
     </table>
     </div>
   </div>
@@ -352,9 +352,9 @@
     <h2>Getting Your API Keys</h2>
 
     <details>
-      <summary>Instantly API Key (required)</summary>
+      <summary>Instantly API Key (legacy)</summary>
       <div class="faq-body">
-        <p>Instantly is the email platform Harvey uses to send campaigns.</p>
+        <p>Instantly is a legacy email platform the agent can use to send campaigns.</p>
         <p>1. Sign up at <a href="https://instantly.ai" target="_blank" rel="noopener">instantly.ai</a> (you need the Growth plan for API access)</p>
         <p>2. Go to Settings &gt; Integrations</p>
         <p>3. Copy your API key</p>
@@ -365,20 +365,20 @@
     <details>
       <summary>LinkedIn Credentials (optional)</summary>
       <div class="faq-body">
-        <p>If you want Harvey to find prospects on LinkedIn, enter your LinkedIn email and password. Harvey uses a real browser to search LinkedIn like a human would, with random delays and rate limits to avoid detection.</p>
-        <p>If you skip this, Harvey will find prospects through Google searches and company website scraping instead.</p>
+        <p>If you want the agent to find prospects on LinkedIn, enter your LinkedIn email and password. The agent uses a real browser to search LinkedIn like a human would, with random delays and rate limits to avoid detection.</p>
+        <p>If you skip this, the agent will find prospects through Google searches and company website scraping instead.</p>
       </div>
     </details>
 
     <details>
       <summary>Cloudflare Browser Rendering (optional)</summary>
       <div class="faq-body">
-        <p>This is only used during product training (when Harvey crawls your website to learn about your product). It handles JavaScript-heavy websites that a basic crawler can't read.</p>
+        <p>This is only used during product training (when the agent crawls a website to learn about a product). It handles JavaScript-heavy websites that a basic crawler can't read.</p>
         <p>1. Sign up at <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">Cloudflare</a> (paid Workers plan, ~$5/month)</p>
         <p>2. Go to Workers &amp; Pages &gt; Browser Rendering</p>
         <p>3. Create an API token with Browser Rendering Edit permissions</p>
         <p>4. Enter your Account ID and API Token in the Settings tab</p>
-        <p>Without this, Harvey uses a built-in crawler that works fine for most websites but can't render JavaScript.</p>
+        <p>Without this, the agent uses a built-in crawler that works fine for most websites but can't render JavaScript.</p>
       </div>
     </details>
   </div>
@@ -398,17 +398,17 @@
 
     <details>
       <summary>Claude headless mode fails</summary>
-      <div class="faq-body">Make sure you've run <code>claude login</code> in your terminal and have an active Claude Max subscription. Harvey uses your existing subscription, not a separate API key.</div>
+      <div class="faq-body">Make sure you've run <code>claude login</code> in your terminal and have an active Claude Max subscription. The agent uses your existing subscription, not a separate API key.</div>
     </details>
 
     <details>
       <summary>Codex calls fail</summary>
-      <div class="faq-body">With <code>brain.provider: codex</code>, set <code>brain.model</code> to an available model ID, including Luna, Sol, or Terra (for example <code>gpt-6.1-sol</code>), or leave it blank to select a listed model. Harvey runs these models without tools; <code>gpt-5.5</code> also remains supported when present in your account's catalog. Run <code>codex login</code> and choose "Sign in with ChatGPT" (API-key logins are refused). Harvey never renews your Codex login: if the log says it has expired or is due for renewal, use Codex once or run <code>codex login</code>. Harvey needs Codex CLI 0.159.3 on macOS or Linux (Codex isn't supported on Windows; use Claude there) and refuses other versions. While Codex can't be used, Harvey pauses (the Actions card shows "Codex paused" and why), leaves replies and queued emails untouched, and resumes once it's fixed; <code>harvey status --check</code> checks on demand. If the log says isolation could not be verified, a Codex config layer is forcing a tool, hook, MCP server or custom endpoint back on — Harvey refuses to send prompts until it is removed. Harvey never falls back to Claude on its own.</div>
+      <div class="faq-body">With <code>brain.provider: codex</code>, set <code>brain.model</code> to an available model ID, including Luna, Sol, or Terra (for example <code>gpt-6.1-sol</code>), or leave it blank to select a listed model. The agent runs these models without tools; <code>gpt-5.5</code> also remains supported when present in your account's catalog. Run <code>codex login</code> and choose "Sign in with ChatGPT" (API-key logins are refused). The agent never renews your Codex login: if the log says it has expired or is due for renewal, use Codex once or run <code>codex login</code>. The agent needs Codex CLI 0.159.3 on macOS or Linux (Codex isn't supported on Windows; use Claude there) and refuses other versions. While Codex can't be used, the agent pauses (the Actions card shows "Codex paused" and why), leaves replies and queued emails untouched, and resumes once it's fixed; <code>harvey status --check</code> checks on demand. If the log says isolation could not be verified, a Codex config layer is forcing a tool, hook, MCP server or custom endpoint back on — the agent refuses to send prompts until it is removed. It never falls back to Claude on its own.</div>
     </details>
 
     <details>
-      <summary>Harvey isn't finding prospects</summary>
-      <div class="faq-body">Check that your ICP (ideal customer profile) in harvey.yaml has realistic titles, industries, and geography. If LinkedIn is set up, check that the credentials are correct. Check the Activity tab to see what Harvey has been trying to do.</div>
+      <summary>The agent isn't finding prospects</summary>
+      <div class="faq-body">Check that your ICP (ideal customer profile) in harvey.yaml has realistic titles, industries, and geography. If LinkedIn is set up, check that the credentials are correct. Check the Activity tab to see what the agent has been trying to do.</div>
     </details>
   </div>
 </div>

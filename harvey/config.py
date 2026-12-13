@@ -257,6 +257,17 @@ class BrainConfig(BaseModel):
         return v
 
 
+class McpConfig(BaseModel):
+    """What the MCP server (harvey/mcp_server.py) may change.
+
+    Reads and pausing sending are always allowed. With ``allow_writes`` on,
+    it may also approve or reject single outbox items, confirm or reject
+    signals, and resume sending. It can never send email or spend money.
+    """
+
+    allow_writes: bool = False
+
+
 class HarveyConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -265,6 +276,7 @@ class HarveyConfig(BaseModel):
     usage: UsageConfig = UsageConfig()
     brain: BrainConfig = BrainConfig()
     compliance: ComplianceConfig = ComplianceConfig()
+    mcp: McpConfig = McpConfig()
 
 
 class EnvConfig(BaseModel):
@@ -315,7 +327,7 @@ def load_config(config_path: str | None = None) -> HarveyConfig:
         config_path = _find_config_file()
 
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except FileNotFoundError:
         raise ConfigFileNotFoundError(
@@ -324,11 +336,14 @@ def load_config(config_path: str | None = None) -> HarveyConfig:
         )
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"{config_path} is not saved as UTF-8 text ({e}). "
+                          "Save it as UTF-8 and try again.")
     except OSError as e:
         raise ConfigError(f"Could not read {config_path}: {e}")
 
     if data is None:
-        raise ConfigError(f"{config_path} is empty. Run 'harvey setup' to configure Harvey.")
+        raise ConfigError(f"{config_path} is empty. Run 'harvey setup' to configure the agent.")
     if not isinstance(data, dict):
         raise ConfigError(
             f"{config_path} must contain a YAML mapping (key: value pairs), "
@@ -362,11 +377,11 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         except ConfigFileNotFoundError:
             return BrainConfig()
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except FileNotFoundError:
         return BrainConfig()
-    except (yaml.YAMLError, OSError) as e:
+    except (yaml.YAMLError, UnicodeDecodeError, OSError) as e:
         raise ConfigError(f"Could not read the brain settings in {config_path}: {e}")
     section = data.get("brain") if isinstance(data, dict) else None
     if section is None:
@@ -410,6 +425,38 @@ def load_env() -> EnvConfig:
         precleared_api_key=os.getenv("PRECLEARED_API_KEY", "").strip(),
     )
     return env
+
+
+PLACEHOLDER_EMAIL_DOMAINS = ("example.com", "example.org", "example.net")
+
+
+def sender_is_placeholder(persona: dict) -> bool:
+    """True while ``persona`` (the raw YAML mapping) still holds the
+    placeholder sender that harvey.yaml ships with or training writes: no
+    real name, the placeholder role, or no real mailbox. Prompts, the From
+    header and the Message-ID are all built from it."""
+    name = str(persona.get("name") or "").strip()
+    role = str(persona.get("role") or "").strip().lower()
+    email = str(persona.get("email") or "").strip().lower()
+    local, _, domain = email.rpartition("@")
+    return (
+        name in ("", "Your Name")
+        or role.startswith("your role")
+        or not local
+        or local == "you"
+        or "." not in domain
+        or domain.endswith(".example")
+        or domain in PLACEHOLDER_EMAIL_DOMAINS
+    )
+
+
+def project_config_file() -> Path:
+    """The config in the repository itself: harvey.local.yaml when it exists,
+    else harvey.yaml. Unlike _find_config_file, the folder the process was
+    started from plays no part, so a harvey.yaml left in some other folder
+    cannot change what is read."""
+    local = PROJECT_ROOT / "harvey.local.yaml"
+    return local if local.exists() else PROJECT_ROOT / "harvey.yaml"
 
 
 def _find_config_file() -> str:

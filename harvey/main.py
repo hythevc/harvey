@@ -5,9 +5,12 @@ import logging
 import signal
 import sys
 from datetime import datetime, time, timedelta
+from pathlib import Path
 
 import pytz
+import yaml
 
+from harvey import agent_lock
 from harvey.brain import Brain
 from harvey.config import ConfigError, load_config, load_env, HarveyConfig
 from harvey.pipeline import run_profile_stage
@@ -40,6 +43,9 @@ QUIET_HOURS_POLL_SECONDS = 300
 
 # Phase-1 tasks that read replies; sending waits for all of them to succeed.
 REPLY_READERS = ("handle_replies", "read_replies")
+
+# How often the heartbeat looks for a stop request from the dashboard.
+STOP_POLL_SECONDS = 1
 
 
 def in_quiet_hours(config: HarveyConfig) -> bool:
@@ -161,7 +167,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
         stop_event = asyncio.Event()
 
     logger.info("=" * 60)
-    logger.info("Harvey is online. Always Be Closing.")
+    logger.info("SourceContacts Outbound agent is online.")
     logger.info("=" * 60)
 
     try:
@@ -230,7 +236,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             problem = await brain.preflight()
             if problem:
                 logger.error(
-                    f"Harvey is paused: {problem} Nothing was sent or changed. "
+                    f"The agent is paused: {problem} Nothing was sent or changed. "
                     f"Re-checking in {config.usage.heartbeat_interval_minutes} minutes."
                 )
                 if await _interruptible_sleep(interval, stop_event):
@@ -349,40 +355,66 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             if await _interruptible_sleep(backoff, stop_event):
                 break
 
-    logger.info("Harvey shutting down. Deals don't close themselves, but I need a break.")
+    logger.info("SourceContacts Outbound agent shutting down.")
+
+
+def setup_problems(config_file: Path | None = None) -> list[str]:
+    """What first-time setup still has to provide before the heartbeat can
+    start, one sentence each. Empty when setup is complete.
+
+    ``config_file`` is the config the agent will read. By default it is the
+    one load_config() finds from this process's working folder."""
+    from harvey.paths import PROJECT_ROOT
+    from harvey.config import (
+        _find_config_file, ConfigFileNotFoundError, sender_is_placeholder,
+    )
+
+    if not (PROJECT_ROOT / ".env").exists():
+        return ["There is no .env file with your API keys."]
+
+    if config_file is None:
+        try:
+            config_file = Path(_find_config_file())
+        except ConfigFileNotFoundError:
+            return ["There is no harvey.yaml."]
+    if not config_file.exists():
+        return [f"There is no {config_file}."]
+
+    try:
+        with open(config_file, encoding="utf-8") as f:
+            config = yaml.safe_load(f)
+    except Exception as e:
+        return [f"{config_file} could not be read: {e}"]
+    if not isinstance(config, dict):
+        return [f"{config_file} is empty."]
+
+    problems = []
+    persona = config.get("persona")
+    if not isinstance(persona, dict):
+        persona = {}
+    if persona.get("company", "") in ("Your Company", ""):
+        problems.append(f"persona.company is not set in {config_file}.")
+    # The tracked harvey.yaml ships with the company filled in, so the
+    # placeholder sender is what still marks it unconfigured.
+    if sender_is_placeholder(persona):
+        problems.append(
+            f"The sender in {config_file} is still a placeholder: persona.name, "
+            "persona.email and persona.role must name a real person and a "
+            "mailbox on your sending domain."
+        )
+    return problems
 
 
 def _needs_setup() -> bool:
     """Check if Harvey needs first-time setup."""
-    from harvey.paths import PROJECT_ROOT
-    from harvey.config import _find_config_file, ConfigFileNotFoundError
+    return bool(setup_problems())
 
-    env_file = PROJECT_ROOT / ".env"
 
-    # If .env doesn't exist, definitely needs setup
-    if not env_file.exists():
-        return True
-
-    # harvey.local.yaml wins over the tracked harvey.yaml template, same
-    # resolution order the real config loader uses (see config.py).
+def _stdin_is_terminal() -> bool:
     try:
-        config_file = _find_config_file()
-    except ConfigFileNotFoundError:
-        return True
-
-    try:
-        with open(config_file) as f:
-            import yaml
-            config = yaml.safe_load(f)
-        if not isinstance(config, dict):
-            return True
-        company = (config.get("persona") or {}).get("company", "")
-        if company in ("Your Company", ""):
-            return True
-    except Exception:
-        return True
-
-    return False
+        return sys.stdin is not None and sys.stdin.isatty()
+    except (ValueError, OSError):
+        return False
 
 
 async def _run_with_signals():
@@ -404,22 +436,60 @@ async def _run_with_signals():
             # Windows / non-main-thread fallback
             signal.signal(sig, lambda s, f: _request_shutdown(signal.Signals(s).name))
 
-    await heartbeat(stop_event)
+    watcher = asyncio.create_task(_watch_for_stop_request(stop_event))
+    try:
+        await heartbeat(stop_event)
+    finally:
+        watcher.cancel()
+
+
+async def _watch_for_stop_request(stop_event: asyncio.Event):
+    """Set ``stop_event`` once the dashboard's Stop creates agent_lock.STOP_FILE."""
+    while not stop_event.is_set():
+        if agent_lock.STOP_FILE.exists():
+            logger.info("Stop requested. Finishing current work, then shutting down...")
+            stop_event.set()
+            return
+        await asyncio.sleep(STOP_POLL_SECONDS)
 
 
 def main():
     """Entry point."""
-    # Check for first-time setup
-    if _needs_setup():
-        print("\n  First time running Harvey? Let's get you set up.\n")
+    problems = setup_problems()
+    if problems:
+        # The setup wizard reads answers from the keyboard. Without a
+        # terminal (the dashboard, Docker, a service) it would wait forever
+        # or fail on the first prompt, so say what is missing and stop.
+        if not _stdin_is_terminal():
+            print("\n  The agent cannot start because setup is not finished:", file=sys.stderr)
+            for problem in problems:
+                print(f"  - {problem}", file=sys.stderr)
+            print("  Run 'harvey setup' in a terminal, then start the agent again.\n",
+                  file=sys.stderr)
+            sys.exit(1)
+        print("\n  First time running the SourceContacts Outbound agent? Let's get you set up.\n")
         from harvey.setup import run_setup
         asyncio.run(run_setup())
         return
 
+    lock = agent_lock.acquire()
+    if lock is None:
+        pid = agent_lock.holder()
+        which = f" (PID {pid})" if pid else ""
+        print(f"\n  Another agent{which} is already running with the data in "
+              f"{agent_lock.LOCK_FILE.parent}.", file=sys.stderr)
+        print("  Only one agent runs at a time, because two would send the same "
+              "approved email twice.", file=sys.stderr)
+        print("  Stop the running agent, then start this one again.\n", file=sys.stderr)
+        sys.exit(1)
     try:
+        # A request left by an earlier run would stop this one at once.
+        agent_lock.STOP_FILE.unlink(missing_ok=True)
         asyncio.run(_run_with_signals())
     except KeyboardInterrupt:
         logger.info("Goodbye.")
+    finally:
+        agent_lock.release(lock)
 
 
 if __name__ == "__main__":

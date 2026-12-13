@@ -2,7 +2,9 @@
 
 import asyncio
 import getpass
+import json
 import logging
+import re
 import shutil
 from pathlib import Path
 
@@ -11,7 +13,7 @@ import yaml
 from pydantic import ValidationError
 
 from harvey.brain import Brain
-from harvey.config import BrainConfig
+from harvey.config import BrainConfig, sender_is_placeholder
 from harvey.state import StateManager
 
 logger = logging.getLogger("harvey.setup")
@@ -20,11 +22,54 @@ from harvey.paths import PROJECT_ROOT
 ENV_FILE = PROJECT_ROOT / ".env"
 ENV_EXAMPLE = PROJECT_ROOT / ".env.example"
 CONFIG_FILE = PROJECT_ROOT / "harvey.yaml"
+LOCAL_CONFIG_FILE = PROJECT_ROOT / "harvey.local.yaml"
+PLACEHOLDER_PRODUCTS = ("", "Your Product")
+
+# The channels.email.provider values: the .env keys each one reads, and what
+# the user does next to connect it.
+EMAIL_PROVIDERS = {
+    "gmail": {
+        "summary": "a Gmail or Google Workspace mailbox (recommended)",
+        "env": ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"),
+        "next": (
+            "In .env, set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET from a Google Cloud",
+            "OAuth client of type 'Desktop app', with the Gmail API enabled.",
+            "Then run 'harvey gmail auth' once to sign in, and 'harvey gmail test'.",
+        ),
+    },
+    "microsoft": {
+        "summary": "a Microsoft 365 or Outlook mailbox",
+        "env": ("M365_CLIENT_ID", "M365_TENANT_ID"),
+        "next": (
+            "In .env, set M365_CLIENT_ID and M365_TENANT_ID from an Entra ID app",
+            "registration (docs/microsoft365.md has the steps; no client secret).",
+            "Then run 'harvey microsoft auth', signing in as the sender's mailbox,",
+            "and 'harvey microsoft test'.",
+        ),
+    },
+    "smtp": {
+        "summary": "any other mailbox with SMTP and IMAP access",
+        "env": ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD"),
+        "next": (
+            "In .env, set SMTP_HOST, SMTP_USERNAME and SMTP_PASSWORD for the sender's",
+            "mailbox. Replies are read over IMAP with the same host and login; set",
+            "the IMAP_* values only if they differ.",
+        ),
+    },
+    "instantly": {
+        "summary": "an Instantly account (legacy)",
+        "env": ("INSTANTLY_API_KEY",),
+        "next": (
+            "In .env, set INSTANTLY_API_KEY from Instantly (Settings → Integrations).",
+            "API access needs Instantly's Growth plan.",
+        ),
+    },
+}
 
 
 def _print_harvey(message: str):
-    """Print a message as Harvey."""
-    print(f"\n  Harvey: {message}")
+    """Print a message as the agent."""
+    print(f"\n  Agent: {message}")
 
 
 def _print_step(step: int, total: int, title: str):
@@ -105,7 +150,7 @@ def _ask_brain_config() -> BrainConfig:
         print("    (type claude or codex)")
     if provider == "codex":
         from harvey.codex import SUGGESTED_MODEL
-        print(f"    {SUGGESTED_MODEL} is the Codex model Harvey has verified as text-only")
+        print(f"    {SUGGESTED_MODEL} is the Codex model verified as text-only for this agent")
         print("    (no code-execution tools). Press Enter to use it, or type another.")
     while True:
         if provider == "codex":
@@ -116,6 +161,117 @@ def _ask_brain_config() -> BrainConfig:
             return BrainConfig(provider=provider, model=model)
         except ValidationError:
             print("    (that doesn't look like a model name — try again or leave blank)")
+
+
+def _read_yaml(path: Path) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _product_configured(config: dict) -> bool:
+    name = (config.get("product") or {}).get("name") or ""
+    return str(name).strip() not in PLACEHOLDER_PRODUCTS
+
+
+def _current_provider(config: dict) -> str:
+    """The email provider the wizard offers by default: the one ``config``
+    names. A config that names none runs on instantly, the config loader's
+    default; no config, or a name the agent does not know, gets gmail."""
+    if not config:
+        return "gmail"
+    email = (config.get("channels") or {}).get("email") or {}
+    provider = str(email.get("provider") or "instantly").strip().lower()
+    return provider if provider in EMAIL_PROVIDERS else "gmail"
+
+
+def _read_env() -> dict[str, str]:
+    """The KEY=value pairs in ENV_FILE, or {} when it does not exist."""
+    values: dict[str, str] = {}
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip()
+    return values
+
+
+def _changed_scalars(old: dict, new: dict, path: tuple = ()):
+    """Yield (path, value) for each scalar in ``new`` that differs from
+    ``old``. Raise ValueError for any other difference."""
+    if set(old) - set(new):
+        raise ValueError("a key was removed")
+    for key, value in new.items():
+        here = path + (key,)
+        if key not in old:
+            raise ValueError("a key was added")
+        if isinstance(value, dict) and isinstance(old[key], dict):
+            yield from _changed_scalars(old[key], value, here)
+        elif value != old[key]:
+            if isinstance(value, (dict, list)) or isinstance(old[key], (dict, list)):
+                raise ValueError("a block changed")
+            yield here, value
+
+
+def _set_scalar(lines: list[str], path: tuple, value) -> bool:
+    """Replace the value on the line that holds ``path``, keeping any
+    trailing comment. False when the line cannot be found."""
+    start, parent, found = 0, -1, None
+    for key in path:
+        found, child = None, None
+        key_re = re.compile(rf"""["']?{re.escape(str(key))}["']?:(\s|$)""")
+        for i in range(start, len(lines)):
+            stripped = lines[i].lstrip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            indent = len(lines[i]) - len(stripped)
+            if indent <= parent:
+                break
+            if child is None:
+                child = indent
+            if indent == child and key_re.match(stripped):
+                found = i
+                break
+        if found is None:
+            return False
+        start, parent = found + 1, child
+    line = lines[found]
+    head, rest = line[:line.index(":") + 1], line[line.index(":") + 1:]
+    comment = re.match(r"\s*.*?(\s+#.*)?$", rest).group(1) or ""
+    lines[found] = f"{head} {json.dumps(value, ensure_ascii=False)}{comment}"
+    return True
+
+
+def _edited_in_place(path: Path, data: dict) -> str | None:
+    """The file at ``path`` with only its changed scalar values edited, so it
+    keeps its comments (the tracked harvey.yaml explains its settings in
+    them), or None when that cannot reproduce ``data`` exactly."""
+    old = _read_yaml(path)
+    if not old:
+        return None
+    try:
+        changes = list(_changed_scalars(old, {k: v for k, v in data.items() if k in old}))
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not all(_set_scalar(lines, p, v) for p, v in changes):
+            return None
+        edited = "\n".join(lines) + "\n"
+        added = {k: v for k, v in data.items() if k not in old}
+        if added:
+            edited += yaml.dump(added, default_flow_style=False, sort_keys=False)
+        return edited if yaml.safe_load(edited) == data else None
+    except (ValueError, yaml.YAMLError):
+        return None
+
+
+def _save_yaml(path: Path, data: dict):
+    edited = _edited_in_place(path, data)
+    if edited is None:
+        edited = yaml.dump(data, default_flow_style=False, sort_keys=False)
+    path.write_text(edited, encoding="utf-8")
 
 
 async def _test_instantly(api_key: str) -> bool:
@@ -136,20 +292,31 @@ class SetupWizard:
     def __init__(self):
         self.env_vars: dict[str, str] = {}
         self.config: dict = {}
+        self.config_file: Path | None = None
         self.brain_config = BrainConfig()
+        # Chosen in the email step, which runs before self.config is loaded;
+        # _write_config puts it in channels.email.provider.
+        self.email_provider = ""
+
+    def _config_file(self) -> Path:
+        """The file the agent reads: harvey.local.yaml wins when it exists."""
+        if self.config_file is None:
+            self.config_file = (LOCAL_CONFIG_FILE if LOCAL_CONFIG_FILE.exists()
+                                else CONFIG_FILE)
+        return self.config_file
 
     async def run(self):
         """Run the full interactive setup."""
         print(f"""
 ╔══════════════════════════════════════════════════════════╗
 ║                                                          ║
-║   Harvey Setup Wizard                                    ║
-║   Let's get you closing deals.                           ║
+║   SourceContacts Outbound setup                          ║
+║   Let's get the agent set up.                            ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝""")
 
-        _print_harvey("Hey. I'm Harvey. Let's get me set up so I can start")
-        _print_harvey("closing deals for you. I'll walk you through everything.")
+        _print_harvey("This sets up the SourceContacts outbound agent.")
+        _print_harvey("I'll walk you through each step.")
         _print_harvey("This takes about 5 minutes.\n")
 
         total_steps = 6
@@ -158,8 +325,8 @@ class SetupWizard:
         _print_step(1, total_steps, "Checking Prerequisites")
         await self._check_prerequisites()
 
-        # Step 2: Connect email platform
-        _print_step(2, total_steps, "Email Platform (Instantly)")
+        # Step 2: Choose the email provider
+        _print_step(2, total_steps, "Email Provider")
         await self._setup_email_platform()
 
         # Step 3: LinkedIn (optional)
@@ -170,8 +337,8 @@ class SetupWizard:
         _print_step(4, total_steps, "Website Crawling (Optional)")
         self._setup_cloudflare()
 
-        # Step 5: Train on product
-        _print_step(5, total_steps, "Train Harvey on Your Product")
+        # Step 5: Product and sender
+        _print_step(5, total_steps, "Product and Sender")
         await self._setup_product()
 
         # Step 6: Configure behavior
@@ -291,9 +458,35 @@ class SetupWizard:
         _print_harvey("Prerequisites look good. Let's keep going.")
 
     async def _setup_email_platform(self):
-        """Configure Instantly API."""
-        _print_harvey("I need a cold email platform to send campaigns through.")
-        _print_harvey("Right now I support Instantly (recommended) and Woodpecker.")
+        """Choose channels.email.provider and say how to connect it. Its
+        credentials go in .env, never in the YAML config."""
+        current = _current_provider(_read_yaml(self._config_file()))
+        _print_harvey("I send email and read replies through one provider:")
+        for name, provider in EMAIL_PROVIDERS.items():
+            print(f"    {name:<9} — {provider['summary']}")
+        while True:
+            choice = _ask("Which one? (gmail/microsoft/smtp/instantly)",
+                          default=current).lower()
+            if choice in EMAIL_PROVIDERS:
+                break
+            print("    (type gmail, microsoft, smtp or instantly)")
+        self.email_provider = choice
+
+        if choice == "instantly":
+            await self._setup_instantly()
+            return
+        # Empty entries show the user which keys to fill in; _write_env never
+        # blanks a value .env already holds.
+        for key in EMAIL_PROVIDERS[choice]["env"]:
+            self.env_vars.setdefault(key, "")
+        _print_harvey(f"To connect the {choice} mailbox:")
+        for line in EMAIL_PROVIDERS[choice]["next"]:
+            print(f"    {line}")
+
+    async def _setup_instantly(self):
+        """Ask for the Instantly API key and test it."""
+        _print_harvey("Instantly sends campaigns and replies itself, so they do not")
+        _print_harvey("wait in the Outbox for your approval.")
 
         has_instantly = _ask_yes_no("Do you have an Instantly account?")
 
@@ -365,7 +558,17 @@ class SetupWizard:
             self.env_vars["CLOUDFLARE_API_TOKEN"] = ""
 
     async def _setup_product(self):
-        """Train Harvey on the product — either via URL or manual entry."""
+        """Train Harvey on the product — either via URL or manual entry —
+        unless the config already describes one. Then ask for the sender."""
+        existing = _read_yaml(self._config_file())
+        if _product_configured(existing):
+            _print_harvey(f"{self._config_file().name} already describes "
+                          f"{existing['product']['name']}.")
+            _print_harvey("Its product, offer and ICP stay as they are; nothing is trained.")
+            self.config = existing
+            self._ask_sender()
+            return
+
         _print_harvey("Now the important part — I need to learn about what you're selling.")
         _print_harvey("I can either crawl your website and figure it out myself,")
         _print_harvey("or you can tell me the basics manually.\n")
@@ -383,12 +586,16 @@ class SetupWizard:
 
             from harvey.trainer import Trainer
             trainer = Trainer(brain_config=self.brain_config)
-            self.config = await trainer.train(url, str(CONFIG_FILE)) or {}
+            # As with 'harvey train', the tracked harvey.yaml is left alone.
+            self.config = await trainer.train(url, str(LOCAL_CONFIG_FILE)) or {}
 
             if self.config:
+                self.config_file = LOCAL_CONFIG_FILE
                 _print_harvey("Training complete! I've got a solid understanding")
-                _print_harvey("of your product now. Check harvey.yaml to review")
+                _print_harvey(f"of your product now. Check {LOCAL_CONFIG_FILE.name} to review")
                 _print_harvey("what I learned — tweak anything that looks off.")
+                _print_harvey(f"While {LOCAL_CONFIG_FILE.name} exists, it is used instead of harvey.yaml.")
+                self._ask_sender()
                 return
 
             _print_harvey("Hmm, had trouble with that URL. Let's do it manually.")
@@ -457,7 +664,7 @@ class SetupWizard:
                 booking_url = _ask("Booking URL")
                 booking_method = "calendar_link"
             else:
-                print("\n  How should Harvey suggest meeting times?")
+                print("\n  How should the agent suggest meeting times?")
                 print("    1. Suggest specific times ('How about Thursday at 2pm?')")
                 print("    2. Ask for their preference ('What does your calendar look like?')")
                 method_choice = _ask("Method (1/2)", default="1")
@@ -466,18 +673,12 @@ class SetupWizard:
             meeting_duration = _ask("How long is the call?", default="15 minutes")
             meeting_owner = _ask("Who takes the meeting? (your name or role)", required=False)
 
-        _print_harvey("What persona should I use for outreach?\n")
-
-        persona_name = _ask("My name (what prospects see)", default="Harvey")
-        persona_email = _ask("My email address")
-        persona_role = _ask("My title/role", default="Business Development")
-
         self.config = {
             "persona": {
-                "name": persona_name,
+                "name": "",
                 "company": company,
-                "role": persona_role,
-                "email": persona_email,
+                "role": "",
+                "email": "",
                 "linkedin": "",
                 "tone": "professional, consultative, confident",
             },
@@ -506,8 +707,9 @@ class SetupWizard:
             "channels": {
                 "email": {
                     "enabled": True,
-                    "provider": "instantly",
+                    "provider": self.email_provider or "gmail",
                     "max_daily_sends": 50,
+                    "require_approval": True,
                 },
                 "linkedin": {
                     "enabled": bool(self.env_vars.get("LINKEDIN_EMAIL")),
@@ -526,91 +728,113 @@ class SetupWizard:
             },
         }
 
+        self._ask_sender()
         _print_harvey("Got it. I have everything I need about your product.")
+
+    def _ask_sender(self):
+        """Write the sender's name, email and role into self.config."""
+        persona = self.config.setdefault("persona", {})
+        keep = not sender_is_placeholder(persona)
+        _print_harvey("Who sends the emails? Use a real person and a mailbox")
+        _print_harvey("on a dedicated sending domain, not your main one.\n")
+        while True:
+            name = _ask("Sender's name (what prospects see)",
+                        default=persona.get("name", "") if keep else "")
+            email = _ask("Sender's email address",
+                         default=persona.get("email", "") if keep else "")
+            role = _ask("Sender's title/role",
+                        default=persona.get("role", "") if keep else "Business Development")
+            answer = {**persona, "name": name, "email": email, "role": role}
+            if not sender_is_placeholder(answer):
+                persona.update(name=name, email=email, role=role)
+                return
+            print("    (that still looks like a placeholder — use a real name, role and mailbox)")
 
     def _setup_behavior(self):
         """Configure Harvey's operational behavior."""
         _print_harvey("Last thing — a few settings for how I operate.\n")
 
+        # The defaults are what the config already holds, so pressing Enter
+        # keeps them.
+        usage = self.config.get("usage") or {}
+        quiet = usage.get("quiet_hours") or {}
+        email = self.config.setdefault("channels", {}).setdefault("email", {})
+        default_pct = usage.get("max_daily_claude_percent", 80)
+        default_interval = usage.get("heartbeat_interval_minutes", 15)
+        default_sends = email.get("max_daily_sends", 50)
+
         # Usage limit
         print("  I track my own Claude usage so I don't eat your whole daily quota.")
         usage_pct = _ask(
             "Max % of daily Claude usage I can consume",
-            default="80",
+            default=str(default_pct),
         )
         try:
             usage_pct = min(100.0, max(1.0, float(usage_pct)))
         except ValueError:
-            print("    (didn't catch that — using 80)")
-            usage_pct = 80.0
+            print(f"    (didn't catch that — using {default_pct})")
+            usage_pct = default_pct
 
         # Heartbeat interval
         print("\n  I wake up on a schedule to check for work.")
         interval = _ask(
             "How often should I check for work (minutes)?",
-            default="15",
+            default=str(default_interval),
         )
         try:
             interval = max(1, int(interval))
         except ValueError:
-            print("    (didn't catch that — using 15)")
-            interval = 15
+            print(f"    (didn't catch that — using {default_interval})")
+            interval = default_interval
 
         # Quiet hours
         print("\n  I won't send emails or do outreach during quiet hours.")
-        quiet_start = _ask("Quiet hours start (24h format)", default="22:00")
-        quiet_end = _ask("Quiet hours end (24h format)", default="07:00")
-        timezone = _ask("Your timezone", default="America/New_York")
+        quiet_start = _ask("Quiet hours start (24h format)",
+                           default=quiet.get("start", "22:00"))
+        quiet_end = _ask("Quiet hours end (24h format)", default=quiet.get("end", "07:00"))
+        timezone = _ask("Your timezone", default=quiet.get("timezone", "America/New_York"))
 
         # Daily send limit
         daily_sends = _ask(
             "Max emails to send per day",
-            default="50",
+            default=str(default_sends),
         )
         try:
             daily_sends = max(1, int(daily_sends))
         except ValueError:
-            print("    (didn't catch that — using 50)")
-            daily_sends = 50
+            print(f"    (didn't catch that — using {default_sends})")
+            daily_sends = default_sends
         if daily_sends > 200:
             print("\n  ⚠  200+ sends/day from a fresh domain will torch your")
             print("     deliverability. Warm up gradually (see README).")
 
-        # Update config
-        if self.config:
-            self.config["usage"] = {
-                "max_daily_claude_percent": usage_pct,
-                "heartbeat_interval_minutes": interval,
-                "quiet_hours": {
-                    "start": quiet_start,
-                    "end": quiet_end,
-                    "timezone": timezone,
-                },
-            }
-            if "channels" in self.config and "email" in self.config["channels"]:
-                self.config["channels"]["email"]["max_daily_sends"] = daily_sends
+        self.config["usage"] = {
+            **usage,
+            "max_daily_claude_percent": usage_pct,
+            "heartbeat_interval_minutes": interval,
+            "quiet_hours": {
+                **quiet,
+                "start": quiet_start,
+                "end": quiet_end,
+                "timezone": timezone,
+            },
+        }
+        email["max_daily_sends"] = daily_sends
 
         _print_harvey("Perfect. All configured.")
 
     def _write_env(self):
         """Write the .env file, preserving any existing variables we didn't touch."""
-        existing: dict[str, str] = {}
-        if ENV_FILE.exists():
-            for line in ENV_FILE.read_text().splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    key, _, value = line.partition("=")
-                    existing[key.strip()] = value.strip()
-
         # Wizard answers win, but never blank out a previously-set value
         # (e.g. re-running setup and skipping the LinkedIn step).
-        merged = dict(existing)
+        merged = _read_env()
         for key, value in self.env_vars.items():
             if value or key not in merged:
                 merged[key] = value
 
         lines = [f"{key}={value}" for key, value in merged.items()]
-        ENV_FILE.write_text("\n".join(lines) + "\n")
+        # UTF-8, as python-dotenv reads it.
+        ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
         try:
             ENV_FILE.chmod(0o600)  # credentials — owner read/write only
         except OSError:
@@ -618,33 +842,21 @@ class SetupWizard:
         logger.info(f"Wrote {ENV_FILE}")
 
     def _write_config(self):
-        """Write harvey.yaml (only if we have manual config — trainer writes its own)."""
+        """Save self.config, which holds every answer, to the file the agent reads."""
         from harvey.trainer import brain_section
 
-        if self.config:
-            self.config["brain"] = brain_section(self.brain_config)
-        if self.config and not CONFIG_FILE.exists():
-            with open(CONFIG_FILE, "w") as f:
-                yaml.dump(self.config, f, default_flow_style=False, sort_keys=False)
-            logger.info(f"Wrote {CONFIG_FILE}")
-        elif self.config:
-            # Config already exists (from trainer), update behavior settings only
-            try:
-                with open(CONFIG_FILE) as f:
-                    existing = yaml.safe_load(f) or {}
-                existing["usage"] = self.config.get("usage", existing.get("usage", {}))
-                existing["brain"] = self.config["brain"]
-                if "channels" in self.config:
-                    existing.setdefault("channels", {})
-                    if "email" in self.config["channels"]:
-                        existing["channels"].setdefault("email", {})
-                        existing["channels"]["email"]["max_daily_sends"] = (
-                            self.config["channels"]["email"].get("max_daily_sends", 50)
-                        )
-                with open(CONFIG_FILE, "w") as f:
-                    yaml.dump(existing, f, default_flow_style=False, sort_keys=False)
-            except Exception:
-                pass
+        if not self.config:
+            return
+        self.config["brain"] = brain_section(self.brain_config)
+        if self.email_provider:
+            email = self.config.setdefault("channels", {}).setdefault("email", {})
+            # Set only on a change: adding a key the file lacks rewrites it
+            # without its comments.
+            if (email.get("provider") or "instantly") != self.email_provider:
+                email["provider"] = self.email_provider
+        path = self._config_file()
+        _save_yaml(path, self.config)
+        logger.info(f"Wrote {path}")
 
     async def _print_summary(self):
         """Print final summary and next steps."""
@@ -656,28 +868,53 @@ class SetupWizard:
 ╚══════════════════════════════════════════════════════════╝
 """)
 
+        provider = _current_provider(self.config)
+        provider_keys = EMAIL_PROVIDERS[provider]["env"]
+        env = _read_env()
+
         # Show what's configured
         checks = {
             ("Codex CLI (ChatGPT plan)" if self.brain_config.provider == "codex"
              else "Claude Code CLI"): (_check_codex_cli() if self.brain_config.provider == "codex"
                                       else _check_claude_cli()),
-            "Instantly API": bool(self.env_vars.get("INSTANTLY_API_KEY")),
+            f"Email ({provider}): {', '.join(provider_keys)} in .env":
+                all(env.get(key) for key in provider_keys),
             "LinkedIn": bool(self.env_vars.get("LINKEDIN_EMAIL")),
             "Cloudflare Crawl": bool(self.env_vars.get("CLOUDFLARE_ACCOUNT_ID")),
-            "Product trained": CONFIG_FILE.exists(),
+            "Product configured": _product_configured(self.config),
+            "Sender filled in": not sender_is_placeholder(self.config.get("persona") or {}),
         }
 
         for name, ok in checks.items():
             status = "✓" if ok else "–"
             print(f"  {status} {name}")
 
-        print(f"""
-  Files created:
-    - .env (your credentials)
-    - harvey.yaml (your configuration)
+        connect = "\n".join(f"    {line}" for line in EMAIL_PROVIDERS[provider]["next"])
+        # Read as the config loader does: upper-cased.
+        country = str(((self.config.get("compliance") or {}).get("precleared") or {})
+                      .get("sender_country") or "").strip().upper()
+        if country == "US":
+            law = """    3. CAN-SPAM (US): include a working unsubscribe and your physical
+       postal address in every email, and honour opt-outs within
+       10 business days."""
+        else:
+            law = """    3. UK GDPR and PECR apply to B2B cold email to corporate
+       subscribers. PECR treats sole traders and some partnerships
+       as individuals, with stricter rules.
+       - Include an unsubscribe in every email, and honour it.
+       - Write a legitimate interests assessment.
+       - Send from a named person, with a real postal address."""
 
-  To start Harvey:
-    harvey run          (or: python -m harvey)
+        print(f"""
+  Files written:
+    - .env (your credentials)
+    - {self._config_file().name} (your configuration)
+
+  To connect the {provider} mailbox:
+{connect}
+
+  To start the agent:
+    harvey run          (or: python -m harvey run)
 
   To re-train on a different product:
     harvey train https://newproduct.com
@@ -687,14 +924,16 @@ class SetupWizard:
 
   Before you send a single email:
     1. Use a dedicated sending domain (not your main domain) with
-       SPF, DKIM, and DMARC configured.
-    2. Warm it up 2-4 weeks before real volume (Instantly has warmup).
-    3. Make sure your Instantly campaigns include an unsubscribe
-       option and your physical mailing address (CAN-SPAM).
-    See the "Legal & Deliverability" section of the README.
+       SPF, DKIM and DMARC configured.
+    2. Warm up any new sending domain for 2-4 weeks before real
+       volume, then raise volume slowly.
+{law}
+    4. This list is not legal advice and does not make the setup
+       compliant. A qualified person should sign off before any
+       live send.
+    See "Legal and deliverability" in the README.
 """)
-        _print_harvey("I'm ready. Run 'harvey run' and I'll start closing.")
-        _print_harvey("Always be closing.\n")
+        _print_harvey("Ready. Run 'harvey run' to start the agent.\n")
 
 
 async def run_setup():

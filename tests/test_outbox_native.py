@@ -277,6 +277,91 @@ async def test_send_failure_recorded(state):
     assert failed and "smtp boom" in failed[0]["error"]
 
 
+async def _approved_item(state):
+    pid = await seed_prospect(state)
+    return await state.add_outbox_item(
+        prospect_id=pid, to_email="jane@acme.com",
+        subject="hello", body="Fine body. Question?",
+        send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_only_one_claim_on_an_approved_item_succeeds(state):
+    item_id = await _approved_item(state)
+    assert await state.claim_outbox_item(item_id) is True
+    assert await state.claim_outbox_item(item_id) is False
+    assert (await state.get_outbox_item(item_id))["status"] == "sending"
+
+    pending = await state.add_outbox_item(
+        prospect_id="p2", to_email="sam@acme.com", subject="s", body="b",
+        send_at=_now_iso(), campaign_id="c1", step=1,
+    )
+    assert await state.claim_outbox_item(pending) is False
+
+
+@pytest.mark.asyncio
+async def test_two_senders_on_one_database_send_an_approved_email_once(tmp_path):
+    """Each heartbeat process has its own StateManager on the shared
+    data/harvey.db. A slow send gives the second one time to read the same
+    approved item."""
+    import asyncio
+
+    class SlowProvider(FakeProvider):
+        async def send_email(self, *args, **kwargs):
+            await asyncio.sleep(0.05)
+            return await super().send_email(*args, **kwargs)
+
+    db = str(tmp_path / "harvey.db")
+    first, second = StateManager(db), StateManager(db)
+    await first.init_db()
+    await second.init_db()
+    item_id = await _approved_item(first)
+    mailbox = SlowProvider()
+
+    await asyncio.gather(make_sender(first, mailbox)._drain_due(),
+                         make_sender(second, mailbox)._drain_due())
+
+    assert [m["to"] for m in mailbox.sent] == ["jane@acme.com"]
+    assert (await first.get_outbox_item(item_id))["status"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_an_item_no_longer_approved_when_its_turn_comes_is_not_sent(state):
+    """Rejected or cancelled between the read of the due list and the send."""
+    item_id = await _approved_item(state)
+    sender = make_sender(state, FakeProvider())
+    original = state.get_prospect
+
+    async def cancelled_meanwhile(prospect_id):
+        await state.update_outbox_item(item_id, status="cancelled")
+        return await original(prospect_id)
+
+    state.get_prospect = cancelled_meanwhile
+    await sender._drain_due()
+
+    assert sender.provider.sent == []
+    assert (await state.get_outbox_item(item_id))["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_raises_marks_the_item_failed_and_is_not_retried(state):
+    item_id = await _approved_item(state)
+
+    class BrokenProvider(FakeProvider):
+        async def send_email(self, *args, **kwargs):
+            raise RuntimeError("socket closed after DATA")
+
+    sender = make_sender(state, BrokenProvider())
+    await sender._drain_due()
+
+    item = await state.get_outbox_item(item_id)
+    assert item["status"] == "failed"
+    assert "RuntimeError: socket closed after DATA" in item["error"]
+    await sender._drain_due()
+    assert (await state.get_outbox_item(item_id))["status"] == "failed"
+
+
 # ── handler: stop-on-reply, bounces, kill switch ──
 
 
