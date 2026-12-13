@@ -5,9 +5,10 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# System deps (curl needed for the Claude CLI installer)
+# System deps: curl for the Claude CLI installer, libatomic1 for the Node
+# runtime that Playwright bundles (not in the slim base image)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates \
+    curl ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
