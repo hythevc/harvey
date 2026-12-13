@@ -81,10 +81,15 @@ bulk unsolicited email.
   `you@your-sending-domain.example`. Fill in a real person and a mailbox on a
   dedicated sending domain, by hand or with `harvey setup`, which keeps the
   product, offer, ICP and limits in `harvey.yaml` and asks only for the sender.
-  Until then `harvey run` opens the setup wizard instead of starting, and the
-  dashboard's setup checklist shows the configuration as incomplete. To keep
-  the sender out of git, copy `harvey.yaml` to `harvey.local.yaml` and fill it in
-  there (that file then replaces `harvey.yaml` completely).
+  Until then `harvey run` in a terminal opens the setup wizard instead of
+  starting. Without a terminal, `harvey run` and the dashboard's Start button
+  list what is missing and do not start, and the dashboard's setup checklist
+  shows the configuration as incomplete. The wizard's email step asks which
+  provider sends from that mailbox (gmail, microsoft, smtp or instantly),
+  writes it to `channels.email.provider`, and lists the `.env` keys and the
+  commands that connect it. To keep the sender out of git, copy
+  `harvey.yaml` to `harvey.local.yaml` and fill it in there (that file then
+  replaces `harvey.yaml` completely).
 - **Sending stays conservative:** every email waits for approval
   (`require_approval: true`), at most 20 a day, sending pauses above a 3% bounce
   rate, quiet hours are 19:00–08:00 London time, and LinkedIn automation is off.
@@ -382,6 +387,11 @@ Plain HTML, CSS and JavaScript served from `harvey/web/`. No build step, no fram
 - **Outbox** — the decisions desk
 - **Conversations** — every reply and how the agent handled it
 - **Usage** — Claude or Codex quota gauges and per-agent token counts. No dollar figures: you're on a subscription, you aren't billed per token, and pretending otherwise would be theater.
+- **Controls** — Start agent, Stop agent and the recent log lines. Start runs `harvey run` in the background and writes its output to `data/harvey.log`. While setup is unfinished it does not start the agent, and lists under the buttons what is missing in the repository's harvey.local.yaml or harvey.yaml (the config the agent reads, whatever folder the dashboard was started from). Stop asks the agent to finish its current work and exit; an agent the dashboard started that is still running 5 seconds later is ended.
+
+The dashboard has no accounts. Set `DASHBOARD_PASSWORD` (and optionally `DASHBOARD_USERNAME`, default `admin`) to make every page and API route ask for that username and password. `harvey dashboard --host` with anything other than `127.0.0.1`, `localhost` or `::1` refuses to start without `DASHBOARD_PASSWORD`, because the dashboard can change API keys and approve sends. Behind a hosting platform, serve it over HTTPS only: the browser sends the password with every request.
+
+One agent runs at a time for a checkout, because two would send the same approved email twice. `harvey run` holds a lock on `data/harvey.lock` while it runs, and a second `harvey run` exits with a message. The dashboard reads the same lock, so an agent started in a terminal shows as running, Start does not start another, and Stop asks it to stop.
 
 Three rules hold the interface together:
 

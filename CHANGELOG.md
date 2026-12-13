@@ -46,10 +46,48 @@ minor versions can still change behaviour.
   has no real name, the placeholder role, or an address that is `you@...` or
   on an `.example` or `example.com` domain.
 - **Setup wizard.** When the config already describes a product, `harvey setup`
-  keeps its product, offer and ICP, asks only for the sender, and offers the
-  config's own limits and quiet hours as the defaults. It edits only the values
-  that changed, so harvey.yaml keeps its comments. Training from a URL in the
-  wizard writes harvey.local.yaml, as `harvey train` does.
+  keeps its product, offer and ICP, asks only for the sender in its product
+  step, and offers the config's own limits and quiet hours as the defaults. It
+  edits only the values that changed, so harvey.yaml keeps its comments.
+  Training from a URL in the wizard writes harvey.local.yaml, as `harvey train`
+  does. The email step asks which provider sends the email and reads the
+  replies (gmail, microsoft, smtp or instantly, with the provider the config
+  names as the default), writes the answer to `channels.email.provider`, and
+  lists the `.env` keys that provider needs and the commands that connect it.
+  Credentials go in `.env`, never in the YAML. The wizard never turns
+  `require_approval` off, and a config it creates has `require_approval: true`.
+  The closing checklist shows whether the provider's keys are in `.env`, gives
+  `harvey run` (or `python -m harvey run`) as the command that starts the
+  agent, uses UK GDPR and PECR wording unless
+  `compliance.precleared.sender_country` is `US`, and says that it is not legal
+  advice.
+- **UTF-8 files.** The wizard, the trainer, the agent and the dashboard read
+  and write `harvey.yaml` and `.env` as UTF-8 on every platform, so a sender
+  name with accented letters works on Windows too. A config saved in another
+  encoding gives an error that says so.
+- **Dashboard password.** `DASHBOARD_PASSWORD` (with `DASHBOARD_USERNAME`,
+  default `admin`) puts HTTP Basic auth in front of every dashboard route.
+  `harvey dashboard` refuses to listen on a non-loopback host without it.
+- **Starting and stopping the agent.** The dashboard's Start button runs
+  `harvey run`, with its output in `data/harvey.log`. Start refuses while setup
+  is unfinished and shows, under the buttons, what is missing and which config
+  it checked: the repository's harvey.local.yaml or harvey.yaml, which the
+  agent reads whatever folder the dashboard was started from. Without a
+  terminal, `harvey run` does not open the setup wizard; it lists what is
+  missing and exits with code 1. One heartbeat runs at a time for a checkout,
+  because two would send the same approved email twice: `harvey run` holds a
+  lock on `data/harvey.lock` while it runs, and exits with a message when
+  another heartbeat holds it. The dashboard reads the same lock, so a heartbeat
+  started in a terminal shows as running and Start does not start a second
+  one. Stop creates
+  `data/harvey.stop`, and the heartbeat finishes its current work and exits. If
+  an agent the dashboard started is still running 5 seconds later, the
+  dashboard ends it; an agent started elsewhere stops when its current work is
+  done.
+- **Sending.** Just before it sends an approved email, the sender sets the
+  email's status to `sending` in a single database update and sends only if
+  that update changed the row, so each email is sent at most once. A send that
+  raises an error marks the email failed, and it is not sent again.
 - **CLI.** `harvey --help`, command output and the Claude and Codex error
   messages say SourceContacts Outbound or "the agent", and the package metadata
   points to the fork's repository.

@@ -919,6 +919,20 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def claim_outbox_item(self, item_id: str) -> bool:
+        """Move one approved item to 'sending' just before it is sent. True
+        only for the caller whose update changed the row, so an item is sent
+        at most once even when two processes drain the same outbox. An item
+        left at 'sending' by a process that died mid-send is not sent again."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE outbox SET status = 'sending', updated_at = ? "
+                "WHERE id = ? AND status = 'approved'",
+                (_utcnow().isoformat(), item_id),
+            )
+            await db.commit()
+            return cursor.rowcount == 1
+
     async def cancel_pending_outbox_for_prospect(
         self, prospect_id: str, reason: str = "stop_on_reply"
     ) -> int:

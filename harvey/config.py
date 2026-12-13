@@ -327,7 +327,7 @@ def load_config(config_path: str | None = None) -> HarveyConfig:
         config_path = _find_config_file()
 
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except FileNotFoundError:
         raise ConfigFileNotFoundError(
@@ -336,6 +336,9 @@ def load_config(config_path: str | None = None) -> HarveyConfig:
         )
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"{config_path} is not saved as UTF-8 text ({e}). "
+                          "Save it as UTF-8 and try again.")
     except OSError as e:
         raise ConfigError(f"Could not read {config_path}: {e}")
 
@@ -374,11 +377,11 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         except ConfigFileNotFoundError:
             return BrainConfig()
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except FileNotFoundError:
         return BrainConfig()
-    except (yaml.YAMLError, OSError) as e:
+    except (yaml.YAMLError, UnicodeDecodeError, OSError) as e:
         raise ConfigError(f"Could not read the brain settings in {config_path}: {e}")
     section = data.get("brain") if isinstance(data, dict) else None
     if section is None:

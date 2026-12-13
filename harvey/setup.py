@@ -25,6 +25,47 @@ CONFIG_FILE = PROJECT_ROOT / "harvey.yaml"
 LOCAL_CONFIG_FILE = PROJECT_ROOT / "harvey.local.yaml"
 PLACEHOLDER_PRODUCTS = ("", "Your Product")
 
+# The channels.email.provider values: the .env keys each one reads, and what
+# the user does next to connect it.
+EMAIL_PROVIDERS = {
+    "gmail": {
+        "summary": "a Gmail or Google Workspace mailbox (recommended)",
+        "env": ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"),
+        "next": (
+            "In .env, set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET from a Google Cloud",
+            "OAuth client of type 'Desktop app', with the Gmail API enabled.",
+            "Then run 'harvey gmail auth' once to sign in, and 'harvey gmail test'.",
+        ),
+    },
+    "microsoft": {
+        "summary": "a Microsoft 365 or Outlook mailbox",
+        "env": ("M365_CLIENT_ID", "M365_TENANT_ID"),
+        "next": (
+            "In .env, set M365_CLIENT_ID and M365_TENANT_ID from an Entra ID app",
+            "registration (docs/microsoft365.md has the steps; no client secret).",
+            "Then run 'harvey microsoft auth', signing in as the sender's mailbox,",
+            "and 'harvey microsoft test'.",
+        ),
+    },
+    "smtp": {
+        "summary": "any other mailbox with SMTP and IMAP access",
+        "env": ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD"),
+        "next": (
+            "In .env, set SMTP_HOST, SMTP_USERNAME and SMTP_PASSWORD for the sender's",
+            "mailbox. Replies are read over IMAP with the same host and login; set",
+            "the IMAP_* values only if they differ.",
+        ),
+    },
+    "instantly": {
+        "summary": "an Instantly account (legacy)",
+        "env": ("INSTANTLY_API_KEY",),
+        "next": (
+            "In .env, set INSTANTLY_API_KEY from Instantly (Settings → Integrations).",
+            "API access needs Instantly's Growth plan.",
+        ),
+    },
+}
+
 
 def _print_harvey(message: str):
     """Print a message as the agent."""
@@ -124,7 +165,7 @@ def _ask_brain_config() -> BrainConfig:
 
 def _read_yaml(path: Path) -> dict:
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except (OSError, yaml.YAMLError):
         return {}
@@ -134,6 +175,29 @@ def _read_yaml(path: Path) -> dict:
 def _product_configured(config: dict) -> bool:
     name = (config.get("product") or {}).get("name") or ""
     return str(name).strip() not in PLACEHOLDER_PRODUCTS
+
+
+def _current_provider(config: dict) -> str:
+    """The email provider the wizard offers by default: the one ``config``
+    names. A config that names none runs on instantly, the config loader's
+    default; no config, or a name the agent does not know, gets gmail."""
+    if not config:
+        return "gmail"
+    email = (config.get("channels") or {}).get("email") or {}
+    provider = str(email.get("provider") or "instantly").strip().lower()
+    return provider if provider in EMAIL_PROVIDERS else "gmail"
+
+
+def _read_env() -> dict[str, str]:
+    """The KEY=value pairs in ENV_FILE, or {} when it does not exist."""
+    values: dict[str, str] = {}
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip()
+    return values
 
 
 def _changed_scalars(old: dict, new: dict, path: tuple = ()):
@@ -191,7 +255,7 @@ def _edited_in_place(path: Path, data: dict) -> str | None:
         return None
     try:
         changes = list(_changed_scalars(old, {k: v for k, v in data.items() if k in old}))
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         if not all(_set_scalar(lines, p, v) for p, v in changes):
             return None
         edited = "\n".join(lines) + "\n"
@@ -207,7 +271,7 @@ def _save_yaml(path: Path, data: dict):
     edited = _edited_in_place(path, data)
     if edited is None:
         edited = yaml.dump(data, default_flow_style=False, sort_keys=False)
-    path.write_text(edited)
+    path.write_text(edited, encoding="utf-8")
 
 
 async def _test_instantly(api_key: str) -> bool:
@@ -230,6 +294,9 @@ class SetupWizard:
         self.config: dict = {}
         self.config_file: Path | None = None
         self.brain_config = BrainConfig()
+        # Chosen in the email step, which runs before self.config is loaded;
+        # _write_config puts it in channels.email.provider.
+        self.email_provider = ""
 
     def _config_file(self) -> Path:
         """The file the agent reads: harvey.local.yaml wins when it exists."""
@@ -258,8 +325,8 @@ class SetupWizard:
         _print_step(1, total_steps, "Checking Prerequisites")
         await self._check_prerequisites()
 
-        # Step 2: Connect email platform
-        _print_step(2, total_steps, "Email Platform (Instantly)")
+        # Step 2: Choose the email provider
+        _print_step(2, total_steps, "Email Provider")
         await self._setup_email_platform()
 
         # Step 3: LinkedIn (optional)
@@ -391,9 +458,35 @@ class SetupWizard:
         _print_harvey("Prerequisites look good. Let's keep going.")
 
     async def _setup_email_platform(self):
-        """Configure Instantly API."""
-        _print_harvey("I need a cold email platform to send campaigns through.")
-        _print_harvey("Right now I support Instantly (recommended) and Woodpecker.")
+        """Choose channels.email.provider and say how to connect it. Its
+        credentials go in .env, never in the YAML config."""
+        current = _current_provider(_read_yaml(self._config_file()))
+        _print_harvey("I send email and read replies through one provider:")
+        for name, provider in EMAIL_PROVIDERS.items():
+            print(f"    {name:<9} — {provider['summary']}")
+        while True:
+            choice = _ask("Which one? (gmail/microsoft/smtp/instantly)",
+                          default=current).lower()
+            if choice in EMAIL_PROVIDERS:
+                break
+            print("    (type gmail, microsoft, smtp or instantly)")
+        self.email_provider = choice
+
+        if choice == "instantly":
+            await self._setup_instantly()
+            return
+        # Empty entries show the user which keys to fill in; _write_env never
+        # blanks a value .env already holds.
+        for key in EMAIL_PROVIDERS[choice]["env"]:
+            self.env_vars.setdefault(key, "")
+        _print_harvey(f"To connect the {choice} mailbox:")
+        for line in EMAIL_PROVIDERS[choice]["next"]:
+            print(f"    {line}")
+
+    async def _setup_instantly(self):
+        """Ask for the Instantly API key and test it."""
+        _print_harvey("Instantly sends campaigns and replies itself, so they do not")
+        _print_harvey("wait in the Outbox for your approval.")
 
         has_instantly = _ask_yes_no("Do you have an Instantly account?")
 
@@ -614,8 +707,9 @@ class SetupWizard:
             "channels": {
                 "email": {
                     "enabled": True,
-                    "provider": "instantly",
+                    "provider": self.email_provider or "gmail",
                     "max_daily_sends": 50,
+                    "require_approval": True,
                 },
                 "linkedin": {
                     "enabled": bool(self.env_vars.get("LINKEDIN_EMAIL")),
@@ -731,23 +825,16 @@ class SetupWizard:
 
     def _write_env(self):
         """Write the .env file, preserving any existing variables we didn't touch."""
-        existing: dict[str, str] = {}
-        if ENV_FILE.exists():
-            for line in ENV_FILE.read_text().splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    key, _, value = line.partition("=")
-                    existing[key.strip()] = value.strip()
-
         # Wizard answers win, but never blank out a previously-set value
         # (e.g. re-running setup and skipping the LinkedIn step).
-        merged = dict(existing)
+        merged = _read_env()
         for key, value in self.env_vars.items():
             if value or key not in merged:
                 merged[key] = value
 
         lines = [f"{key}={value}" for key, value in merged.items()]
-        ENV_FILE.write_text("\n".join(lines) + "\n")
+        # UTF-8, as python-dotenv reads it.
+        ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
         try:
             ENV_FILE.chmod(0o600)  # credentials — owner read/write only
         except OSError:
@@ -761,6 +848,12 @@ class SetupWizard:
         if not self.config:
             return
         self.config["brain"] = brain_section(self.brain_config)
+        if self.email_provider:
+            email = self.config.setdefault("channels", {}).setdefault("email", {})
+            # Set only on a change: adding a key the file lacks rewrites it
+            # without its comments.
+            if (email.get("provider") or "instantly") != self.email_provider:
+                email["provider"] = self.email_provider
         path = self._config_file()
         _save_yaml(path, self.config)
         logger.info(f"Wrote {path}")
@@ -775,12 +868,17 @@ class SetupWizard:
 ╚══════════════════════════════════════════════════════════╝
 """)
 
+        provider = _current_provider(self.config)
+        provider_keys = EMAIL_PROVIDERS[provider]["env"]
+        env = _read_env()
+
         # Show what's configured
         checks = {
             ("Codex CLI (ChatGPT plan)" if self.brain_config.provider == "codex"
              else "Claude Code CLI"): (_check_codex_cli() if self.brain_config.provider == "codex"
                                       else _check_claude_cli()),
-            "Instantly API": bool(self.env_vars.get("INSTANTLY_API_KEY")),
+            f"Email ({provider}): {', '.join(provider_keys)} in .env":
+                all(env.get(key) for key in provider_keys),
             "LinkedIn": bool(self.env_vars.get("LINKEDIN_EMAIL")),
             "Cloudflare Crawl": bool(self.env_vars.get("CLOUDFLARE_ACCOUNT_ID")),
             "Product configured": _product_configured(self.config),
@@ -791,13 +889,32 @@ class SetupWizard:
             status = "✓" if ok else "–"
             print(f"  {status} {name}")
 
+        connect = "\n".join(f"    {line}" for line in EMAIL_PROVIDERS[provider]["next"])
+        # Read as the config loader does: upper-cased.
+        country = str(((self.config.get("compliance") or {}).get("precleared") or {})
+                      .get("sender_country") or "").strip().upper()
+        if country == "US":
+            law = """    3. CAN-SPAM (US): include a working unsubscribe and your physical
+       postal address in every email, and honour opt-outs within
+       10 business days."""
+        else:
+            law = """    3. UK GDPR and PECR apply to B2B cold email to corporate
+       subscribers. PECR treats sole traders and some partnerships
+       as individuals, with stricter rules.
+       - Include an unsubscribe in every email, and honour it.
+       - Write a legitimate interests assessment.
+       - Send from a named person, with a real postal address."""
+
         print(f"""
   Files written:
     - .env (your credentials)
     - {self._config_file().name} (your configuration)
 
+  To connect the {provider} mailbox:
+{connect}
+
   To start the agent:
-    harvey run          (or: python -m harvey)
+    harvey run          (or: python -m harvey run)
 
   To re-train on a different product:
     harvey train https://newproduct.com
@@ -807,11 +924,14 @@ class SetupWizard:
 
   Before you send a single email:
     1. Use a dedicated sending domain (not your main domain) with
-       SPF, DKIM, and DMARC configured.
-    2. Warm it up 2-4 weeks before real volume (Instantly has warmup).
-    3. Make sure your Instantly campaigns include an unsubscribe
-       option and your physical mailing address (CAN-SPAM).
-    See the "Legal & Deliverability" section of the README.
+       SPF, DKIM and DMARC configured.
+    2. Warm up any new sending domain for 2-4 weeks before real
+       volume, then raise volume slowly.
+{law}
+    4. This list is not legal advice and does not make the setup
+       compliant. A qualified person should sign off before any
+       live send.
+    See "Legal and deliverability" in the README.
 """)
         _print_harvey("Ready. Run 'harvey run' to start the agent.\n")
 

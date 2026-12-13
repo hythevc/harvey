@@ -26,7 +26,7 @@ Start by checking what state things are in. Don't dump a wall of setup steps —
 1. Does `.venv/` exist? → If not, they need install
 2. Is `harvey` importable? → If not, dependencies need installing
 3. Does `.env` exist with real values? → If not, they need API keys
-4. Is the sender identity in `harvey.yaml` filled in (`persona.name`, `persona.role` and `persona.email` are no longer the placeholders)? → If not, they need to fill it in, by hand or with `harvey setup`, which keeps the product and asks only for the sender. The SourceContacts product is already configured; don't train. Until the sender is filled in, `harvey run` opens the setup wizard instead of starting.
+4. Is the sender identity in `harvey.yaml` filled in (`persona.name`, `persona.role` and `persona.email` are no longer the placeholders)? → If not, they need to fill it in, by hand or with `harvey setup`, which keeps the product and asks only for the sender. The SourceContacts product is already configured; don't train. Until the sender is filled in, `harvey run` in a terminal opens the setup wizard instead of starting; without a terminal, `harvey run` and the dashboard's Start button list what is missing and do not start.
 5. Does `data/harvey.db` exist? → If not, the agent hasn't run yet
 
 ### Then introduce yourself based on what you find:
@@ -111,6 +111,8 @@ SERPER_API_KEY=            # web search + discovery (2,500 free, then a $50 prep
 ```
 
 **Recommended provider — Gmail:** for <50 cold emails/day, a real Google Workspace mailbox on a *dedicated secondary domain* (never the main one) is the most deliverable, cheapest (~$7/mo) option. Set `channels.email.provider: gmail` in harvey.yaml, put the OAuth client id/secret in `.env`, then run `harvey gmail auth` (one-time browser login). SMTP works with any mailbox (AgentMail, Fastmail). Instantly still works as a legacy option.
+
+**`harvey setup` asks for the provider too.** Its email step offers gmail, microsoft, smtp and instantly, with the provider the config already names as the default, writes the answer to `channels.email.provider`, and lists the `.env` keys that provider needs and the commands that connect it. For instantly it asks for the API key (hidden as it is typed) and tests it. Credentials go in `.env`, never in harvey.yaml, and the wizard never turns `require_approval` off.
 
 **Email verification matters:** The agent learns each company's email *pattern* and verifies ONE candidate rather than guessing (raw SMTP probing is not viable from a locally-running agent — outbound port 25 is usually blocked, and Google Workspace / Microsoft 365 accept everything from an unknown IP). Without a verifier key, found emails are marked `guess` and are **never sent**.
 
@@ -223,10 +225,12 @@ Only once the sender identity is filled in. Every email waits in the Outbox; app
 source .venv/bin/activate && harvey run
 ```
 
-Or open the dashboard:
+Or open the dashboard and press **Start agent** in Controls:
 ```bash
 harvey dashboard
 ```
+
+Start runs `harvey run` in the background, with its output in `data/harvey.log`. While setup is unfinished it does not start the agent and lists what is missing in the repository's harvey.local.yaml or harvey.yaml; run `harvey setup` in a terminal to fill it in. One agent runs at a time for a checkout, because two would send the same approved email twice: `harvey run` holds a lock on `data/harvey.lock`, a second `harvey run` exits with a message, and the dashboard shows an agent started in a terminal as running and does not start another. **Stop agent** asks the agent to finish its current work and exit; an agent the dashboard started that is still running 5 seconds later is ended.
 
 ---
 
@@ -255,13 +259,13 @@ Users will come back with questions and tasks. Common ones:
 - **Skills** (`skills/`): Markdown knowledge files injected into agent prompts
 - **Signals** (`signals.py`, `state.py`): every fact the agent learns is an OBSERVATION — a row in `observations`, never a column. A new signal needs no migration, re-observing over time is a free time series, and confidence + provenance travel with the fact. The vocabulary in `signal_codes` is governed (a trigger rejects any code not in it) and gated: only `status = 'confirmed'` signals are collected, and only a human sets that. `state.cohort(require, exclude)` does the set intersection in SQL.
 - **MCP server** (`mcp_server.py`): FastMCP server named `sourcecontacts`, run by `harvey mcp` over stdio. Read tools reuse `StateManager` queries on a read-only connection; gated writes call the same `StateManager` methods as the dashboard. See "MCP Server" below.
-- **Dashboard** (`dashboard.py` + `harvey/web/`): FastAPI JSON API plus plain HTML/CSS/JS served from disk — no build step. Edit `harvey/web/app.css` or `app.js` and reload the page.
+- **Dashboard** (`dashboard.py` + `harvey/web/`): FastAPI JSON API plus plain HTML/CSS/JS served from disk — no build step. Edit `harvey/web/app.css` or `app.js` and reload the page. `DASHBOARD_PASSWORD` turns on HTTP Basic auth for every route; without it the dashboard only listens on loopback.
 - **DISCOVER** (`collectors/discover.py`): the only stage that spends money, so cost discipline lives in the collector, not the database — every run estimates first, checks a spend cap between batches, reads a kill switch, and flushes observations per batch. Providers are adapters behind one interface (`DiscoveryProvider`); adding one is a small class. Junk filtering matches *patterns*, not a literal blocklist. Entity resolution is the normalised domain, falling back to the provider's `external_id` for businesses with no website.
 
 ### Sub-Agents
 - **Scout**: Python does all web searching (DuckDuckGo → Bing → Google → Serper API) and email resolution (pattern-first: cache → scraped mailto → Hunter domain search → default, then verify one candidate via Reoon/ZeroBounce/Hunter/SMTP; catch-alls flagged `risky`). Claude only scores/personalizes found data. Scout also collects **buying signals**: tech stack detected on each company's site (HubSpot, Shopify, Intercom, ~35 tools — zero extra requests) and hiring signals from careers pages. With `pip install python-jobspy` (optional), a job-board strategy discovers companies actively hiring for roles in `icp.hiring_signals` (falls back to `icp.titles`) — the strongest in-market signal. Signals land in prospects' personalization notes and boost their score.
 - **Writer**: Generates 3-email sequences (Email 1 < 75 words, Email 2 < 75, Email 3 < 40). Strict ban list on AI patterns.
-- **Sender**: Native providers (gmail/smtp) render merge vars per prospect and STAGE each email into the `outbox` (pending_review → approved → sent) with a scheduled send time; each heartbeat drains due, approved items with human-like pacing, the daily cap, the deterministic pre-send gate, and stop-on-reply. Legacy Instantly path deploys campaigns via API. Enforces daily send limits either way.
+- **Sender**: Native providers (gmail/smtp) render merge vars per prospect and STAGE each email into the `outbox` (pending_review → approved → sending → sent) with a scheduled send time; each heartbeat drains due, approved items with human-like pacing, the daily cap, the deterministic pre-send gate, and stop-on-reply. Legacy Instantly path deploys campaigns via API. Enforces daily send limits either way.
 - **Handler**: Polls the provider (or Instantly) for replies, dedups them, classifies intent, advances conversation stage, and queues auto-responses through the same outbox approval ladder. On native providers it also detects bounces → marks the address invalid, cancels the prospect's queued sends, and trips a global kill switch past a bounce-rate threshold.
 - **Analyst**: Runs on idle cycles. Generates `data/analytics.json` with pipeline stats and insights.
 

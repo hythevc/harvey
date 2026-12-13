@@ -822,12 +822,30 @@ async function loadHarveyStatus() {
   document.getElementById('btn-stop').style.display = running ? '' : 'none';
 }
 
+// A refused start can list several missing settings, which is too much to
+// read in a toast before it disappears.
+function setControlMessage(text) {
+  let el = document.getElementById('control-message');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'control-message';
+    el.className = 'test-result error';
+    document.getElementById('btn-start').parentNode.after(el);
+  }
+  el.textContent = text;
+  el.style.display = text ? '' : 'none';
+}
+
 async function startHarvey() {
   const btn = document.getElementById('btn-start');
   btn.disabled = true;
   const data = await api('/api/harvey/start', {method: 'POST'});
-  if (data && data.success) showToast('Agent started.', 'success');
-  else showToast((data && data.message) || 'Failed to start.', 'error');
+  if (data && data.success) {
+    setControlMessage('');
+    showToast('Agent started.', 'success');
+  } else {
+    setControlMessage((data && data.message) || 'Failed to start the agent.');
+  }
   btn.disabled = false;
   loadHarveyStatus();
 }
@@ -836,8 +854,12 @@ async function stopHarvey() {
   const btn = document.getElementById('btn-stop');
   btn.disabled = true;
   const data = await api('/api/harvey/stop', {method: 'POST'});
-  if (data && data.success) showToast('Agent stopped.', 'success');
-  else showToast((data && data.message) || 'Failed to stop.', 'error');
+  if (data && data.success) {
+    setControlMessage('');
+    showToast('Agent stopped.', 'success');
+  } else {
+    setControlMessage((data && data.message) || 'Failed to stop the agent.');
+  }
   btn.disabled = false;
   loadHarveyStatus();
 }
