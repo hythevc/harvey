@@ -80,7 +80,7 @@ def test_the_dashboard_reads_harvey_yaml_and_env_as_utf8(repo, cp1252_default, m
     monkeypatch.setattr(dash, "ENV_FILE", repo / ".env")
     monkeypatch.setattr(dash, "DB_PATH", repo / "data" / "harvey.db")
     monkeypatch.setattr(dash, "_resolve_config_file", lambda: path)
-    monkeypatch.setattr(dash, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("IMAP_USERNAME", "")
 
     with TestClient(dash.app) as client:
         checks = {c["id"]: c for c in client.get("/api/setup-status").json()["checks"]}

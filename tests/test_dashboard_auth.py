@@ -89,3 +89,77 @@ def test_with_a_password_it_listens_beyond_this_machine(monkeypatch, password):
     monkeypatch.setattr(uvicorn, "run", lambda app, host, port, **k: started.append(host))
     dash.start_dashboard(host="0.0.0.0", port=8080)
     assert started == ["0.0.0.0"]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site", "Origin": "http://testserver"},
+        {"Origin": "https://evil.example"},
+        {"Origin": "null"},
+    ],
+)
+def test_a_write_sent_from_another_site_is_refused(client, password, headers):
+    response = client.post("/api/settings/env", json={}, headers={**_basic("admin", password), **headers})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "same-origin"},
+        {"Sec-Fetch-Site": "same-origin", "Origin": "https://dashboard.example"},
+        {"Origin": "http://testserver"},
+        {},
+    ],
+)
+def test_the_dashboards_own_page_and_scripts_can_write(client, password, headers):
+    response = client.post("/api/settings/env", json={}, headers={**_basic("admin", password), **headers})
+    assert response.status_code == 200
+
+
+def test_a_link_from_another_site_still_opens_the_dashboard(client, password):
+    headers = {**_basic("admin", password), "Sec-Fetch-Site": "cross-site"}
+    assert client.get("/", headers=headers).status_code == 200
+
+
+@pytest.fixture
+def env_file(tmp_path, monkeypatch):
+    path = tmp_path / ".env"
+    monkeypatch.setattr(dash, "ENV_FILE", path)
+    # Saving settings writes into os.environ; setenv makes the test restore these keys.
+    for key in ("IMAP_HOST", "REOON_API_KEY"):
+        monkeypatch.setenv(key, "")
+    return path
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r", "\v", "\f", "\x1c", "\x85", " ", " "])
+def test_a_settings_value_with_a_line_break_is_refused(client, password, env_file, separator):
+    value = f"imap.example.org{separator}DASHBOARD_PASSWORD="
+    response = client.post("/api/settings/env", json={"IMAP_HOST": value},
+                           headers=_basic("admin", password))
+    assert response.json() == {"success": False,
+                               "message": "IMAP_HOST contains a line break or control character."}
+    assert not env_file.exists()
+    assert dash._dashboard_password() == password
+
+
+def test_a_line_separator_already_in_env_does_not_open_the_dashboard(client, password, env_file):
+    env_file.write_text("IMAP_HOST=imap.example.org DASHBOARD_PASSWORD=\n", encoding="utf-8")
+    response = client.post("/api/settings/env", json={"REOON_API_KEY": "abc"},
+                           headers=_basic("admin", password))
+    assert response.status_code == 200
+    assert "\nDASHBOARD_PASSWORD=" not in env_file.read_text(encoding="utf-8")
+    assert client.get("/api/settings").status_code == 401
+
+
+def test_saving_settings_sets_only_the_saved_keys(client, password, env_file):
+    env_file.write_text("DASHBOARD_PASSWORD=\n", encoding="utf-8")
+    response = client.post("/api/settings/env", json={"REOON_API_KEY": "  abc  "},
+                           headers=_basic("admin", password))
+    assert response.status_code == 200
+    assert "REOON_API_KEY=abc" in env_file.read_text(encoding="utf-8").split("\n")
+    assert dash.os.environ["REOON_API_KEY"] == "abc"
+    assert client.get("/api/settings").status_code == 401

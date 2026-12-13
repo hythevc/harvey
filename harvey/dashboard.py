@@ -12,10 +12,10 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import aiosqlite
 import yaml
-from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import (
     HTMLResponse, JSONResponse, PlainTextResponse, Response,
@@ -83,6 +83,27 @@ async def require_password(request: Request, call_next):
         )
     return await call_next(request)
 
+
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _is_cross_site(request: Request) -> bool:
+    # Browsers attach cached Basic credentials to a form another site submits here.
+    # Both headers are set by the browser and cannot be forged by a page. Origin is
+    # the fallback for browsers that do not send Sec-Fetch-Site.
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site != "same-origin"
+    origin = request.headers.get("origin")
+    return origin is not None and urlsplit(origin).netloc != request.headers.get("host", "")
+
+
+@app.middleware("http")
+async def refuse_cross_site_writes(request: Request, call_next):
+    if request.method in UNSAFE_METHODS and _is_cross_site(request):
+        return PlainTextResponse("Cross-site requests are refused.", status_code=403)
+    return await call_next(request)
+
 # Harvey process tracking
 _harvey_process: subprocess.Popen | None = None
 _harvey_started_at: datetime | None = None
@@ -122,7 +143,9 @@ def _read_env_file() -> dict[str, str]:
     """Read .env file and return as dict."""
     env_vars = {}
     if ENV_FILE.exists():
-        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        # str.splitlines() also splits on \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029,
+        # which python-dotenv does not treat as line ends.
+        for line in ENV_FILE.read_text(encoding="utf-8").split("\n"):
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
@@ -136,7 +159,7 @@ def _write_env_file(updates: dict[str, str]):
     existing.update(updates)
     lines = [f"{k}={v}" for k, v in existing.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    load_dotenv(str(ENV_FILE), override=True)
+    os.environ.update(updates)
 
 
 def _check_harvey_pid() -> int | None:
@@ -372,8 +395,12 @@ async def save_env_settings(request: Request):
                      "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
                      "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY"]:
             if key in data and data[key] is not None:
-                # Strip newlines so a crafted value can't inject extra .env entries
-                updates[key] = str(data[key]).replace("\n", " ").replace("\r", " ").strip()
+                value = str(data[key]).strip()
+                # A line break or other control character would let a value add its own .env entry.
+                if not value.isprintable():
+                    return {"success": False,
+                            "message": f"{key} contains a line break or control character."}
+                updates[key] = value
         if updates:
             try:
                 _write_env_file(updates)
