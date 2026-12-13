@@ -104,6 +104,17 @@ async def refuse_cross_site_writes(request: Request, call_next):
         return PlainTextResponse("Cross-site requests are refused.", status_code=403)
     return await call_next(request)
 
+
+@app.middleware("http")
+async def refuse_framing(request: Request, call_next):
+    # A page that frames the dashboard could trick a click on Approve, and that click
+    # is same-origin, so refuse_cross_site_writes would let it through.
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    return response
+
+
 # Harvey process tracking
 _harvey_process: subprocess.Popen | None = None
 _harvey_started_at: datetime | None = None

@@ -125,6 +125,19 @@ def test_a_link_from_another_site_still_opens_the_dashboard(client, password):
     assert client.get("/", headers=headers).status_code == 200
 
 
+def test_no_other_site_can_frame_the_dashboard(client, password):
+    signed_in = _basic("admin", password)
+    responses = [
+        client.get("/", headers=signed_in),
+        client.get("/"),
+        client.post("/api/settings/env", json={}, headers={**signed_in, "Sec-Fetch-Site": "cross-site"}),
+    ]
+    assert [r.status_code for r in responses] == [200, 401, 403]
+    for response in responses:
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
 @pytest.fixture
 def env_file(tmp_path, monkeypatch):
     path = tmp_path / ".env"

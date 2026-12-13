@@ -69,8 +69,9 @@ minor versions can still change behaviour.
   default `admin`) puts HTTP Basic auth in front of every dashboard route.
   `harvey dashboard` refuses to listen on a non-loopback host without it.
   The dashboard refuses POST, PUT, PATCH and DELETE requests that a browser
-  marks as sent from another site, and refuses a settings value that contains
-  a line break or other control character.
+  marks as sent from another site, refuses to be shown inside another site's
+  page, and refuses a settings value that contains a line break or other
+  control character.
 - **Starting and stopping the agent.** The dashboard's Start button runs
   `harvey run`, with its output in `data/harvey.log`. Start refuses while setup
   is unfinished and shows, under the buttons, what is missing and which config
